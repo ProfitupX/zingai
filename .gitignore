@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+uploads/
+renders/
+.remotion/
+*.mp4
+*.wav
+*.mp3
+!public/sfx/*.wav
