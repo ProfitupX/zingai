@@ -1,24 +1,47 @@
 import { RuntimeMotionCode, StyleDNA, VisualTemplateId } from '../types/timeline.js';
 import { WORLDWIDE_EDITING_PRESETS } from '../types/editingStyles.js';
 
+/**
+ * Extracts a genuine numeric stat ONLY if actually spoken in the words (never invents fake 10X/100%).
+ */
+export function extractSpokenMetricToken(text: string): string | undefined {
+  if (!text) return undefined;
+  const match = /\b(?:[$₹€]\s*)?\d+(?:[.,]\d+)?\s*(?:%|k|m|b|x|°|hrs?|mins?|days?|yrs?)?\b/i.exec(
+    text
+  );
+  if (!match) return undefined;
+  const token = match[0].replace(/\s+/g, '').trim();
+  return token.length <= 12 ? token : undefined;
+}
+
 export function pickDefaultTemplateForStyle(
   style: StyleDNA,
   seed = 0,
   hasPhoto = false,
-  hasVideo = false
+  hasVideo = false,
+  hasDualPhoto = false,
+  hasSpokenMetric = false
 ): VisualTemplateId {
   if (hasVideo) return 'broll_footage';
-  if (hasPhoto) return seed % 3 === 2 ? 'collage_triptych' : 'photo_spotlight';
+  if (hasDualPhoto) return seed % 2 === 0 ? 'split_comparison_vs' : 'collage_triptych';
+  if (hasPhoto) {
+    if (style.id === 'sample_3_grid_redbox') return seed % 2 === 0 ? 'photo_spotlight' : 'red_marker_statement';
+    if (style.id === 'sample_4_cinema_broll') return seed % 2 === 0 ? 'photo_spotlight' : 'collage_triptych';
+    return seed % 3 === 2 ? 'collage_triptych' : 'photo_spotlight';
+  }
+  if (hasSpokenMetric) return 'grid_stat_card';
 
   const preset = WORLDWIDE_EDITING_PRESETS.find((p) => p.id === style.id);
   const pool: VisualTemplateId[] =
-    preset?.preferredTemplates?.filter((t) => t !== 'broll_footage' && t !== 'photo_spotlight') || [
-      'grid_stat_card',
-      'red_marker_statement',
-      'progress_checklist',
-      'minimal_typographic_cut',
-    ];
-  if (pool.length === 0) return 'grid_stat_card';
+    preset?.preferredTemplates?.filter(
+      (t) =>
+        t !== 'broll_footage' &&
+        t !== 'photo_spotlight' &&
+        t !== 'grid_stat_card' &&
+        t !== 'split_comparison_vs'
+    ) || ['red_marker_statement', 'minimal_typographic_cut', 'progress_checklist'];
+
+  if (pool.length === 0) return 'red_marker_statement';
   return pool[Math.abs(seed) % pool.length];
 }
 
@@ -33,6 +56,7 @@ export function buildStyledVectorFallback(params: {
   style: StyleDNA;
   variantSeed?: number;
   photoDataUrl?: string | null;
+  secondaryPhotoDataUrl?: string | null;
   videoBrollUrl?: string | null;
   templateId?: VisualTemplateId;
   metricValue?: string;
@@ -45,6 +69,7 @@ export function buildStyledVectorFallback(params: {
     style,
     variantSeed = 0,
     photoDataUrl,
+    secondaryPhotoDataUrl,
     videoBrollUrl,
     templateId,
     metricValue,
@@ -53,9 +78,20 @@ export function buildStyledVectorFallback(params: {
 
   const cleanTitle = (label || 'Key Highlight').trim().slice(0, 44);
   const cleanSub = (spokenText || '').trim().replace(/\s+/g, ' ').slice(0, 56);
+  const spokenMetric =
+    (metricValue && metricValue.trim()) ||
+    extractSpokenMetricToken(`${cleanTitle} ${cleanSub}`);
+
   const resolvedTemplate =
     templateId ||
-    pickDefaultTemplateForStyle(style, variantSeed, Boolean(photoDataUrl), Boolean(videoBrollUrl));
+    pickDefaultTemplateForStyle(
+      style,
+      variantSeed,
+      Boolean(photoDataUrl),
+      Boolean(videoBrollUrl),
+      Boolean(photoDataUrl && secondaryPhotoDataUrl),
+      Boolean(spokenMetric)
+    );
 
   const cardBg =
     resolvedTemplate === 'collage_triptych' || resolvedTemplate === 'broll_footage'
@@ -71,9 +107,10 @@ export function buildStyledVectorFallback(params: {
     templateId: resolvedTemplate,
     headline: cleanTitle,
     subline: cleanSub || undefined,
-    metricValue: metricValue || (variantSeed % 2 === 0 ? '10X' : '100%'),
-    badgeText: badgeText || (videoBrollUrl ? 'LIVE CLIP' : photoDataUrl ? 'SPOTLIGHT' : undefined),
+    metricValue: spokenMetric,
+    badgeText: badgeText || undefined,
     imageUrl: photoDataUrl || undefined,
+    secondaryImageUrl: secondaryPhotoDataUrl || undefined,
     videoBrollUrl: videoBrollUrl || undefined,
   };
 }

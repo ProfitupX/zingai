@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   buildStyledVectorFallback,
+  extractSpokenMetricToken,
   pickDefaultTemplateForStyle,
 } from '../src/lib/motionFallback.js';
 import { ensureMixedTypography } from '../src/types/captionTemplates.js';
@@ -18,7 +19,12 @@ import {
   VisualTemplateId,
   WordStyle,
 } from '../src/types/timeline.js';
-import { fetchBrollVideoUrl, fetchMotionGraphicPhotoInline } from './serverlessImages.js';
+import {
+  BatchPhotoQueryItem,
+  fetchBatchPhotosWithVision,
+  fetchBrollVideoUrl,
+  fetchMotionGraphicPhotoInline,
+} from './serverlessImages.js';
 
 export interface SilenceGap {
   startSec: number;
@@ -273,6 +279,7 @@ const STAGE1B_DIRECTOR_SCHEMA = {
           badgeText: { type: 'STRING' },
           motionBrief: { type: 'STRING' },
           imageQuery: { type: 'STRING' },
+          secondaryImageQuery: { type: 'STRING' },
           sfxQuery: { type: 'STRING' },
           transitionIn: {
             type: 'STRING',
@@ -462,15 +469,17 @@ ${worldStyleCatalog}`
   const highlightGuidance =
     style.highlightFrequency === 'none'
       ? `VISUAL SEGMENTS: Set ALL segments to type="a_roll" (NO "motion_highlight").`
-      : `PRE-BUILT VISUAL TEMPLATES + REAL IMAGES & B-ROLL FOOTAGE:
-- Keep spoken storytelling natural & connected (~55%-65% clean "a_roll" speaker captions) while weaving curated visual cards.
-- Choose **${style.highlightFrequency === 'high' ? '3 to 5' : '2 to 4'}** key moments (1.5s to 2.5s each — NEVER brief <1.3s flashes) across the timeline for type="motion_highlight".
-- Pick the best matching "templateId" from: [${VALID_VISUAL_TEMPLATES.join(', ')}] (match Sample 1 "progress_checklist"/"grid_stat_card", Sample 3 "red_marker_statement"/"grid_stat_card", Sample 4 "broll_footage"/"collage_triptych"/"minimal_typographic_cut", or "photo_spotlight"/"split_comparison_vs").
-- Fill concise "headline" (2-5 punch words), optional "subline" (3-6 words), optional "metricValue" (e.g. "10K", "100%", "+340%") & "badgeText" (1-2 uppercase words).
-- Prefer "motionMode": "split_pip" (keeps speaker visible at bottom) on most beats, and use "fullscreen" ONLY once or twice on climax points.
-- CRITICAL REAL PHOTO & B-ROLL RULE FOR "imageQuery":
-  * When using "broll_footage", "collage_triptych", or "photo_spotlight" for a **concrete scene, action, product, brand, famous person, landmark, or city** spoken aloud (e.g. "OnePlus smartphone", "Dubai skyline", "coding laptop desk"), write 2-4 crisp English search keywords in "imageQuery".
-  * Leave "imageQuery": "" (empty!) for pure stats/abstract concepts ("ease", "courage", "mindset", "growth") and use "red_marker_statement", "grid_stat_card", "progress_checklist", or "minimal_typographic_cut"!`;
+      : `CONTENT-MATCHED VISUAL TEMPLATES + REAL GOOGLE/WEB PHOTOS & DUAL IMAGES:
+- Keep spoken storytelling clear while adding rich visual cutaways across **${style.highlightFrequency === 'high' ? '4 to 6' : '3 to 5'}** key moments (1.5s to 2.5s each) as type="motion_highlight".
+- Pick the MOST SUITABLE "templateId" for EACH spoken sentence from [${VALID_VISUAL_TEMPLATES.join(', ')}]:
+  * Concrete topic / scene / brand / person / action -> "photo_spotlight", "broll_footage", or "red_marker_statement" (with matching photo).
+  * Contrasting 2 ideas / before vs after / dual comparison -> "split_comparison_vs" or "collage_triptych" + fill BOTH "imageQuery" AND "secondaryImageQuery"!
+  * Spoken REAL numbers/years/money/percentages -> "grid_stat_card" (extract exact spoken number into "metricValue").
+  * Step-by-step advice -> "progress_checklist" or "minimal_typographic_cut".
+- STRICT ZERO FAKE METRIC RULE: ONLY set "metricValue" when the speaker ACTUALLY says a real number/year/stat (e.g. "21", "10K", "$15,000"). Otherwise leave "metricValue": "" (NEVER invent fake "10X" or "100%"!).
+- CONTEXTUAL GOOGLE IMAGE RULE ("imageQuery" & "secondaryImageQuery"):
+  * ALWAYS provide specific, concrete Google-image search keywords (3-5 English words) matching WHAT the speaker means in context on as many visual beats as possible! Example: if "grow" refers to business/audience -> "startup team analytics growth chart"; if "grow" refers to plants/nature -> "green plant seedling sunlight"; if coding -> "developer macbook dark desk"; if mindset/courage -> "mountain climber sunrise summit".
+  * Leave "imageQuery": "" ONLY when purely abstract quote card ("minimal_typographic_cut").`;
 
   const typographyGuidance = cloned
     ? `STRICT 1:1 CLONE WORD STYLES: Use strictly [${allowedList.join(', ')}].`
@@ -740,9 +749,13 @@ export function buildContiguousTimelineFromWords(
           templateId: pickedTemplate,
           headline,
           subline: typeof seg.subline === 'string' ? seg.subline.trim() : undefined,
-          metricValue: typeof seg.metricValue === 'string' ? seg.metricValue.trim() : undefined,
+          metricValue:
+            (typeof seg.metricValue === 'string' && seg.metricValue.trim()) ||
+            extractSpokenMetricToken(headWords.map((w) => w.text).join(' ')),
           badgeText: typeof seg.badgeText === 'string' ? seg.badgeText.trim() : undefined,
           mediaQuery: typeof seg.imageQuery === 'string' ? seg.imageQuery.trim() : undefined,
+          secondaryMediaQuery:
+            typeof seg.secondaryImageQuery === 'string' ? seg.secondaryImageQuery.trim() : undefined,
         },
       });
 
@@ -821,9 +834,15 @@ export function buildContiguousTimelineFromWords(
               templateId: pickedTemplate,
               headline,
               subline: typeof seg.subline === 'string' ? seg.subline.trim() : undefined,
-              metricValue: typeof seg.metricValue === 'string' ? seg.metricValue.trim() : undefined,
+              metricValue:
+                (typeof seg.metricValue === 'string' && seg.metricValue.trim()) ||
+                extractSpokenMetricToken(enrichedWords.map((w) => w.text).join(' ')),
               badgeText: typeof seg.badgeText === 'string' ? seg.badgeText.trim() : undefined,
               mediaQuery: typeof seg.imageQuery === 'string' ? seg.imageQuery.trim() : undefined,
+              secondaryMediaQuery:
+                typeof seg.secondaryImageQuery === 'string'
+                  ? seg.secondaryImageQuery.trim()
+                  : undefined,
             }
           : undefined,
       });
@@ -944,8 +963,8 @@ export function buildContiguousTimelineFromWords(
       const c = mergedChunks[mi];
       if (c.type === 'motion_highlight') {
         const segDur = c.sourceEndSec - c.sourceStartSec;
-        // Convert micro-short <1.25s beats back to smooth A-roll so visuals don't blink on & off
-        if (segDur < 1.25 || motionSeen >= 5) {
+        // Allow up to 6 rich visual beats so Reels look dynamic & media-packed without strobe flashing
+        if (segDur < 1.25 || motionSeen >= 6) {
           c.type = 'a_roll';
           c.runtimeMotion = undefined;
           c.transitionIn = 'none';
@@ -971,7 +990,7 @@ export function buildContiguousTimelineFromWords(
     }
 
     if (style.highlightFrequency !== 'none' && mergedChunks.length >= 3) {
-      const desired = style.highlightFrequency === 'high' ? 5 : 3;
+      const desired = style.highlightFrequency === 'high' ? 6 : 4;
       const maxFeasible = Math.min(desired, Math.max(1, Math.floor(mergedChunks.length / 2)));
       if (motionSeen < maxFeasible) {
         const needed = maxFeasible - motionSeen;
@@ -1060,8 +1079,8 @@ export function buildContiguousTimelineFromWords(
 }
 
 /**
- * Resolves exact real Images & Stock B-Roll Video Footages for pre-built native templates.
- * Zero fragile AI HTML/CSS codegen — renders pixel-identically on all mobile & desktop devices!
+ * Resolves exact content-matched Google/Web Images (single & dual) & B-Roll Video Footages
+ * using a single batched Vision filter pass. Zero hardcoded fake metrics!
  */
 export async function generateRuntimeMotionScenesCore(
   _apiKey: string,
@@ -1074,81 +1093,137 @@ export async function generateRuntimeMotionScenesCore(
   const motionSegs = segments.filter((s) => s.type === 'motion_highlight');
   if (motionSegs.length === 0) return;
 
-  const isSingleManualRegen = motionSegs.length === 1 && imageQueries.size > 0;
-  const resolver =
-    photoResolver ||
-    (async (q: string) => {
-      const inline = await fetchMotionGraphicPhotoInline(q, {
-        useVisionJudge: isSingleManualRegen,
-      });
-      return inline ? { url: inline.dataUrl, query: inline.query } : null;
-    });
+  const brollResults = new Map<string, string | null>();
+  const photoJobs: BatchPhotoQueryItem[] = [];
 
-  // Concurrently fetch up to 3 visual beats (real B-roll MP4 video footage + exact verified photos)
   await Promise.all(
-    motionSegs.map(async (seg, idx) => {
+    motionSegs.slice(0, 6).map(async (seg) => {
       const rm = seg.runtimeMotion;
-      const query = (imageQueries.get(seg.id) || rm?.mediaQuery || '').trim();
-      let resolvedPhotoUrl: string | null = rm?.imageUrl || null;
-      let resolvedVideoUrl: string | null = rm?.videoBrollUrl || null;
+      const primaryQ = (imageQueries.get(seg.id) || rm?.mediaQuery || '').trim();
+      const spokenContext = seg.words.map((w) => w.text).join(' ').trim();
+      const fallbackQ =
+        primaryQ ||
+        (rm?.templateId !== 'minimal_typographic_cut' && spokenContext.length >= 6
+          ? spokenContext.split(/\s+/).slice(0, 5).join(' ')
+          : '');
 
-      if (query && idx < 3) {
-        const wantsBroll = rm?.templateId === 'broll_footage';
-        if (wantsBroll && !resolvedVideoUrl) {
-          resolvedVideoUrl = await fetchBrollVideoUrl(query).catch(() => null);
-        }
-        if (!resolvedPhotoUrl && (!wantsBroll || !resolvedVideoUrl)) {
-          const ph = await resolver(query).catch(() => null);
-          if (ph?.url) resolvedPhotoUrl = ph.url;
-        }
+      if (!fallbackQ) return;
+
+      if (rm?.templateId === 'broll_footage' && !rm?.videoBrollUrl) {
+        const brollUrl = await fetchBrollVideoUrl(fallbackQ).catch(() => null);
+        brollResults.set(seg.id, brollUrl);
+        if (brollUrl) return; // Got real B-roll clip!
       }
 
-      const label =
-        rm?.headline ||
-        rm?.label ||
-        seg.words.slice(0, 3).map((w) => w.text).join(' ') ||
-        'Key Highlight';
-      const spokenText = rm?.subline || seg.words.slice(0, 7).map((w) => w.text).join(' ');
-
-      let finalTemplate =
-        rm?.templateId ||
-        pickDefaultTemplateForStyle(
-          style,
-          idx,
-          Boolean(resolvedPhotoUrl),
-          Boolean(resolvedVideoUrl)
+      if (!rm?.imageUrl) {
+        const wantDual = Boolean(
+          rm?.secondaryMediaQuery ||
+            rm?.templateId === 'split_comparison_vs' ||
+            rm?.templateId === 'collage_triptych'
         );
-
-      // Promote gracefully if photo/video query didn't yield an exact match
-      if (finalTemplate === 'broll_footage' && !resolvedVideoUrl) {
-        finalTemplate = resolvedPhotoUrl
-          ? 'photo_spotlight'
-          : pickDefaultTemplateForStyle(style, idx, false, false);
-      } else if (finalTemplate === 'photo_spotlight' && !resolvedPhotoUrl) {
-        finalTemplate = pickDefaultTemplateForStyle(style, idx, false, false);
+        photoJobs.push({
+          key: seg.id,
+          query: fallbackQ,
+          spokenContext: spokenContext || rm?.headline || fallbackQ,
+          wantDual,
+          secondaryQuery: rm?.secondaryMediaQuery,
+        });
       }
-
-      const cardBg =
-        finalTemplate === 'collage_triptych' || finalTemplate === 'broll_footage'
-          ? '#0D0D10'
-          : finalTemplate === 'red_marker_statement'
-            ? '#F3F2EE'
-            : style.cardBgColor || '#EFECE6';
-
-      seg.runtimeMotion = buildStyledVectorFallback({
-        label,
-        spokenText,
-        mode: rm?.mode || (style.layoutMode === 'fullscreen_aroll' ? 'fullscreen' : 'split_pip'),
-        style: { ...style, cardBgColor: cardBg },
-        variantSeed: idx,
-        photoDataUrl: resolvedPhotoUrl,
-        videoBrollUrl: resolvedVideoUrl,
-        templateId: finalTemplate,
-        metricValue: rm?.metricValue,
-        badgeText: rm?.badgeText,
-      });
     })
   );
+
+  // Use custom local photoResolver (disk cache in Owner Local mode) OR batched cloud Vision fetcher
+  const batchPhotos = photoResolver
+    ? new Map(
+        await Promise.all(
+          photoJobs.map(async (job) => {
+            const p = await photoResolver(job.query).catch(() => null);
+            const s =
+              job.wantDual && job.secondaryQuery
+                ? await photoResolver(job.secondaryQuery).catch(() => null)
+                : null;
+            return [
+              job.key,
+              {
+                primary: p ? { dataUrl: p.url, query: p.query, mimeType: 'image/jpeg' } : null,
+                secondary: s ? { dataUrl: s.url, query: s.query, mimeType: 'image/jpeg' } : null,
+              },
+            ] as const;
+          })
+        )
+      )
+    : await fetchBatchPhotosWithVision(photoJobs);
+
+  for (let idx = 0; idx < motionSegs.length; idx++) {
+    const seg = motionSegs[idx];
+    const rm = seg.runtimeMotion;
+    const spokenFull = seg.words.map((w) => w.text).join(' ');
+    const fetched = batchPhotos.get(seg.id);
+    const resolvedPhotoUrl = rm?.imageUrl || fetched?.primary?.dataUrl || null;
+    const resolvedSecondaryUrl = rm?.secondaryImageUrl || fetched?.secondary?.dataUrl || null;
+    const resolvedVideoUrl = rm?.videoBrollUrl || brollResults.get(seg.id) || null;
+
+    const label =
+      rm?.headline ||
+      rm?.label ||
+      seg.words.slice(0, 3).map((w) => w.text).join(' ') ||
+      'Key Highlight';
+    const spokenText = rm?.subline || seg.words.slice(0, 7).map((w) => w.text).join(' ');
+    const spokenMetric =
+      (rm?.metricValue && rm.metricValue.trim()) || extractSpokenMetricToken(spokenFull);
+
+    let finalTemplate =
+      rm?.templateId ||
+      pickDefaultTemplateForStyle(
+        style,
+        idx,
+        Boolean(resolvedPhotoUrl),
+        Boolean(resolvedVideoUrl),
+        Boolean(resolvedPhotoUrl && resolvedSecondaryUrl),
+        Boolean(spokenMetric)
+      );
+
+    if (finalTemplate === 'broll_footage' && !resolvedVideoUrl) {
+      finalTemplate = resolvedPhotoUrl
+        ? resolvedSecondaryUrl
+          ? 'collage_triptych'
+          : 'photo_spotlight'
+        : pickDefaultTemplateForStyle(style, idx, false, false, false, Boolean(spokenMetric));
+    } else if (finalTemplate === 'photo_spotlight' && !resolvedPhotoUrl) {
+      finalTemplate = pickDefaultTemplateForStyle(
+        style,
+        idx,
+        false,
+        false,
+        false,
+        Boolean(spokenMetric)
+      );
+    } else if (finalTemplate === 'grid_stat_card' && !spokenMetric && resolvedPhotoUrl) {
+      // If speaker didn't mention an actual number on this beat, use the fetched photo instead of a fake metric
+      finalTemplate = 'photo_spotlight';
+    }
+
+    const cardBg =
+      finalTemplate === 'collage_triptych' || finalTemplate === 'broll_footage'
+        ? '#0D0D10'
+        : finalTemplate === 'red_marker_statement'
+          ? '#F3F2EE'
+          : style.cardBgColor || '#EFECE6';
+
+    seg.runtimeMotion = buildStyledVectorFallback({
+      label,
+      spokenText,
+      mode: rm?.mode || (style.layoutMode === 'fullscreen_aroll' ? 'fullscreen' : 'split_pip'),
+      style: { ...style, cardBgColor: cardBg },
+      variantSeed: idx,
+      photoDataUrl: resolvedPhotoUrl,
+      secondaryPhotoDataUrl: resolvedSecondaryUrl,
+      videoBrollUrl: resolvedVideoUrl,
+      templateId: finalTemplate,
+      metricValue: spokenMetric,
+      badgeText: rm?.badgeText,
+    });
+  }
 }
 
 /**

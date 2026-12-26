@@ -354,10 +354,62 @@ export function drawVisualTemplateToCanvas(params: DrawVisualTemplateParams): vo
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 2. REAL EXACT PHOTO SPOTLIGHT CARD
+  // 2. REAL EXACT PHOTO SPOTLIGHT CARD (Supports Single OR Dual Photo Collage)
   // ───────────────────────────────────────────────────────────────────────────
   if (templateId === 'photo_spotlight' && primaryMedia) {
     const imgZoom = 1.0 + progress * 0.055;
+
+    if (secondaryMedia && !isOverlay) {
+      const cardW = isSplitPip ? 426 : 440;
+      const cardH = isSplitPip ? 530 : 650;
+      const gap = 24;
+      const yPos = (zoneCenterY - cardH / 2 - (isSplitPip ? 50 : 80)) + enterY;
+      const leftX = 540 - cardW - gap / 2;
+      const rightX = 540 + gap / 2;
+
+      [
+        { x: leftX, m: primaryMedia, w: primaryMediaW, h: primaryMediaH, border: lightSurface ? '#17143A' : accent, offsetY: enterY * 0.8 },
+        { x: rightX, m: secondaryMedia, w: secondaryMediaW, h: secondaryMediaH, border: lightSurface ? accent : neon, offsetY: -enterY * 0.4 },
+      ].forEach((panel) => {
+        ctx.save();
+        ctx.globalAlpha = enterAlpha;
+        ctx.shadowColor = 'rgba(0,0,0,0.28)';
+        ctx.shadowBlur = 32;
+        ctx.shadowOffsetY = 12;
+        ctx.fillStyle = '#121114';
+        roundRect(ctx, panel.x, yPos + panel.offsetY, cardW, cardH, 30);
+        ctx.fill();
+        roundRect(ctx, panel.x, yPos + panel.offsetY, cardW, cardH, 30);
+        ctx.clip();
+        drawMediaCover(ctx, panel.m, panel.w, panel.h, panel.x, yPos + panel.offsetY, cardW, cardH, imgZoom);
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = enterAlpha;
+        ctx.strokeStyle = panel.border;
+        ctx.lineWidth = 4.5;
+        roundRect(ctx, panel.x, yPos + panel.offsetY, cardW, cardH, 30);
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      if (badge) {
+        drawBadgePill(ctx, badge, 540, yPos - 10, accent, '#FFFFFF', 24);
+      }
+      ctx.save();
+      ctx.globalAlpha = enterAlpha;
+      ctx.font = `900 ${isSplitPip ? 44 : 50}px 'Montserrat', 'Inter', sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = fgText;
+      const lines = wrapLines(ctx, headline, 880, 2);
+      lines.forEach((line, i) => {
+        ctx.fillText(line, 540, yPos + cardH + 28 + i * 54);
+      });
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
     const fw = isOverlay ? 620 : isSplitPip ? 880 : 900;
     const fh = isOverlay ? 360 : isSplitPip ? 620 : 760;
     const fx = (logicalW - fw) / 2;
@@ -582,20 +634,30 @@ export function drawVisualTemplateToCanvas(params: DrawVisualTemplateParams): vo
     roundRect(ctx, left, top, cw, ch, 36);
     ctx.stroke();
 
-    // Big hero metric or highlight text on left/top
-    const bigVal = (metric || '100%').slice(0, 12);
-    ctx.font = `900 ${isOverlay ? 74 : 110}px 'Syne', 'Montserrat', sans-serif`;
-    ctx.fillStyle = accent === '#BFFF0A' && lightSurface ? '#5546FF' : accent;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(bigVal, left + 54, top + (isOverlay ? 110 : 160));
+    // Only draw a prominent numeric metric when the speaker actually used a real number/stat
+    if (metric) {
+      ctx.font = `900 ${isOverlay ? 74 : 110}px 'Syne', 'Montserrat', sans-serif`;
+      ctx.fillStyle = accent === '#BFFF0A' && lightSurface ? '#5546FF' : accent;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(metric.slice(0, 12), left + 54, top + (isOverlay ? 110 : 160));
 
-    ctx.font = `800 ${isOverlay ? 34 : 44}px 'Montserrat', sans-serif`;
-    ctx.fillStyle = lightSurface ? '#121114' : '#FFFFFF';
-    const lines = wrapLines(ctx, headline, cw - 360, 2);
-    lines.forEach((l, i) => {
-      ctx.fillText(l, left + 54, top + (isOverlay ? 190 : 275) + i * 50);
-    });
+      ctx.font = `800 ${isOverlay ? 34 : 44}px 'Montserrat', sans-serif`;
+      ctx.fillStyle = lightSurface ? '#121114' : '#FFFFFF';
+      const lines = wrapLines(ctx, headline, cw - 360, 2);
+      lines.forEach((l, i) => {
+        ctx.fillText(l, left + 54, top + (isOverlay ? 190 : 275) + i * 50);
+      });
+    } else {
+      ctx.font = `900 ${isOverlay ? 44 : 56}px 'Syne', 'Montserrat', sans-serif`;
+      ctx.fillStyle = lightSurface ? '#121114' : '#FFFFFF';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const lines = wrapLines(ctx, headline, cw - 350, 3);
+      lines.forEach((l, i) => {
+        ctx.fillText(l, left + 54, top + (isOverlay ? 110 : 165) + i * 62);
+      });
+    }
 
     // Animated rising bars on the right side
     const barProgress = interpolateClamp(progress, [0.05, 0.42], [0.1, 1.0]);
@@ -614,7 +676,7 @@ export function drawVisualTemplateToCanvas(params: DrawVisualTemplateParams): vo
     if (subline && !isOverlay) {
       ctx.font = `600 28px 'Inter', sans-serif`;
       ctx.fillStyle = lightSurface ? '#555166' : 'rgba(255,255,255,0.72)';
-      ctx.fillText(subline.slice(0, 42), left + 54, top + ch - 78);
+      ctx.fillText(subline.slice(0, 40), left + 54, top + ch - 78);
     }
 
     ctx.restore();
@@ -623,7 +685,7 @@ export function drawVisualTemplateToCanvas(params: DrawVisualTemplateParams): vo
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 6. OS PROGRESS WINDOW / STEP CHECKLIST (samples (1) look!)
+  // 6. CLEAN SPOKEN TAKEAWAY & STEPS CARD (Zero fake loading percentages)
   // ───────────────────────────────────────────────────────────────────────────
   if (templateId === 'progress_checklist') {
     const cw = isOverlay ? 780 : 900;
@@ -654,32 +716,61 @@ export function drawVisualTemplateToCanvas(params: DrawVisualTemplateParams): vo
       ctx.fill();
     });
 
-    ctx.font = `800 ${isOverlay ? 36 : 46}px 'Montserrat', sans-serif`;
+    ctx.font = `900 ${isOverlay ? 36 : 48}px 'Montserrat', sans-serif`;
     ctx.fillStyle = lightSurface ? '#121114' : '#FFFFFF';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     const lines = wrapLines(ctx, headline, cw - 110, 2);
-    lines.forEach((l, i) => ctx.fillText(l, left + 54, top + 96 + i * 54));
+    lines.forEach((l, i) => ctx.fillText(l, left + 54, top + 96 + i * 56));
 
-    // Smooth animated progress bar
-    const fillRatio = interpolateClamp(progress, [0.05, 0.85], [0.18, 1.0]);
-    const barY = top + ch - (isOverlay ? 95 : 155);
+    // Animated horizontal highlight line + crisp spoken caption rows
+    const fillRatio = interpolateClamp(progress, [0.05, 0.75], [0.2, 1.0]);
+    const barY = top + (isOverlay ? 210 : 250);
     const barW = cw - 108;
     ctx.fillStyle = lightSurface ? '#ECE8DF' : 'rgba(255,255,255,0.12)';
-    roundRect(ctx, left + 54, barY, barW, 28, 14);
+    roundRect(ctx, left + 54, barY, barW, 12, 6);
     ctx.fill();
-
     ctx.fillStyle = accent;
-    roundRect(ctx, left + 54, barY, Math.max(32, barW * fillRatio), 28, 14);
+    roundRect(ctx, left + 54, barY, Math.max(24, barW * fillRatio), 12, 6);
     ctx.fill();
 
-    ctx.font = `700 26px 'JetBrains Mono', monospace`;
-    ctx.fillStyle = lightSurface ? '#555166' : '#BFFF0A';
-    ctx.fillText(
-      `${subline ? subline.slice(0, 28) : 'Processing'}  •  ${Math.round(fillRatio * 100)}%`,
-      left + 54,
-      barY - 40
-    );
+    if (!isOverlay) {
+      const displaySub = subline || headline;
+      const chunks = displaySub.split(/[,.;]+/).map((s) => s.trim()).filter(Boolean);
+      const bullets =
+        chunks.length >= 2
+          ? chunks.slice(0, 2)
+          : [displaySub.slice(0, 38), metric ? `${metric} key benchmark` : headline.slice(0, 36)].filter(Boolean);
+
+      bullets.forEach((itemText, idx) => {
+        const rowY = barY + 56 + idx * 92;
+        const rowAlpha = interpolateClamp(progress, [idx * 0.14, idx * 0.14 + 0.18], [0, 1]);
+        ctx.save();
+        ctx.globalAlpha = rowAlpha * enterAlpha;
+        ctx.fillStyle = lightSurface ? '#F4F2FF' : 'rgba(255,255,255,0.08)';
+        roundRect(ctx, left + 54, rowY, barW, 72, 18);
+        ctx.fill();
+
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(left + 94, rowY + 36, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(left + 86, rowY + 36);
+        ctx.lineTo(left + 92, rowY + 42);
+        ctx.lineTo(left + 103, rowY + 29);
+        ctx.stroke();
+
+        ctx.font = `700 28px 'Inter', sans-serif`;
+        ctx.fillStyle = lightSurface ? '#17143A' : '#FFFFFF';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(itemText.slice(0, 36), left + 128, rowY + 36);
+        ctx.restore();
+      });
+    }
 
     ctx.restore();
     ctx.restore();

@@ -89,6 +89,7 @@ export interface RuntimeMotionCode {
   secondaryImageUrl?: string;
   videoBrollUrl?: string;
   mediaQuery?: string;
+  secondaryMediaQuery?: string;
   html?: string;
   css?: string;
 }

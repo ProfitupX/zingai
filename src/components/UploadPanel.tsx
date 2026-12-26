@@ -15,6 +15,7 @@ import { IS_OWNER_LOCAL_MODE, MAX_RAW_VIDEO_SECONDS } from '../lib/appMode';
 import { WORLDWIDE_EDITING_PRESETS } from '../types/editingStyles';
 import { MAJOR_LANGUAGE_PRESETS } from '../types/languages';
 import { CaptionMode, StyleDNA } from '../types/timeline';
+import { SampleOutputStyleCard } from './SampleOutputStyleCard';
 
 export interface SavedStyleItem {
   id: string;
@@ -124,65 +125,31 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
         </div>
 
         <h3 className="font-varen-display text-lg uppercase leading-none">
-          PICK A{' '}
+          PICK YOUR{' '}
           <span className="font-editorial-serif italic font-bold lowercase text-[#FF7BCA]">
-            sample
+            output
           </span>{' '}
-          REEL STYLE
+          TEMPLATE LOOK
         </h3>
 
-        {/* Interactive Sample Video Cards (based on your real sample reels) */}
+        {/* Live Template Canvas Previews matching exact ZingAI Exported Reel Layouts */}
         <div className="grid grid-cols-2 gap-2">
-          {sampleCards.map((sample) => {
-            const isSelected = editingStyleId === sample.id;
-            return (
-              <button
-                key={sample.id}
-                type="button"
-                onClick={() => {
-                  onEditingStyleIdChange(sample.id);
-                  onSelectStyle({
-                    ...selectedStyle,
-                    ...sample.stylePatch,
-                    id: sample.id,
-                    referenceClone: undefined,
-                  });
-                }}
-                className={`group relative overflow-hidden rounded-xl border-2 text-left transition cursor-pointer ${
-                  isSelected
-                    ? 'border-[#BFFF0A] ring-2 ring-[#BFFF0A] bg-[#17143A]'
-                    : 'border-white/25 bg-[#17143A]/75 hover:border-white/60'
-                }`}
-              >
-                <div className="relative aspect-[9/11] w-full overflow-hidden bg-black">
-                  <video
-                    src={sample.sampleVideoUrl}
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    preload="metadata"
-                    className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
-                  <span
-                    className="absolute top-1.5 left-1.5 rounded-full px-2 py-0.5 text-[8px] font-black uppercase text-[#17143A]"
-                    style={{ backgroundColor: sample.accentColor }}
-                  >
-                    {sample.badge}
-                  </span>
-                  {isSelected && (
-                    <span className="absolute top-1.5 right-1.5 rounded-full bg-[#BFFF0A] px-1.5 py-0.5 text-[8px] font-black text-[#17143A]">
-                      ACTIVE
-                    </span>
-                  )}
-                  <div className="absolute bottom-1.5 left-2 right-2 text-[10px] font-extrabold text-white leading-tight truncate">
-                    {sample.name.replace(/^Sample \d+ • /, '')}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
+          {sampleCards.map((sample) => (
+            <SampleOutputStyleCard
+              key={sample.id}
+              preset={sample}
+              isSelected={editingStyleId === sample.id}
+              onSelect={() => {
+                onEditingStyleIdChange(sample.id);
+                onSelectStyle({
+                  ...selectedStyle,
+                  ...sample.stylePatch,
+                  id: sample.id,
+                  referenceClone: undefined,
+                });
+              }}
+            />
+          ))}
         </div>
 
         <p className="rounded-xl border border-white/20 bg-[#17143A]/45 px-2.5 py-2 text-[10px] text-white/90 leading-snug">
