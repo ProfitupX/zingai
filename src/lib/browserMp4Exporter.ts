@@ -381,11 +381,15 @@ async function loadHiddenVideoForSeek(blob: Blob): Promise<{
   video.playsInline = true;
   video.preload = 'auto';
   video.crossOrigin = 'anonymous';
+  // Keep inside live GPU compositor viewport at near-zero opacity so mobile Chrome/Safari never throttles frame decodes
   video.style.position = 'fixed';
-  video.style.left = '-9999px';
-  video.style.top = '-9999px';
-  video.style.width = '1px';
-  video.style.height = '1px';
+  video.style.right = '0px';
+  video.style.bottom = '0px';
+  video.style.width = '2px';
+  video.style.height = '2px';
+  video.style.opacity = '0.001';
+  video.style.pointerEvents = 'none';
+  video.style.zIndex = '-1';
   document.body.appendChild(video);
 
   await new Promise<void>((resolve, reject) => {
@@ -407,6 +411,9 @@ async function loadHiddenVideoForSeek(blob: Blob): Promise<{
     video.load();
   });
 
+  // Prime first frame into GPU texture cache cleanly before export loop starts
+  await seekVideoToTime(video, 0.01);
+
   return {
     video,
     cleanup: () => {
@@ -418,9 +425,46 @@ async function loadHiddenVideoForSeek(blob: Blob): Promise<{
   };
 }
 
+async function waitForDecodedVideoFrame(video: HTMLVideoElement): Promise<void> {
+  if (video.readyState >= 2) {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  } else {
+    await sleep(16);
+  }
+}
+
+async function grabFreshVideoFrameSource(
+  video: HTMLVideoElement
+): Promise<{ source: CanvasImageSource; vw: number; vh: number; release: () => void }> {
+  const vw = video.videoWidth || 1080;
+  const vh = video.videoHeight || 1920;
+  if (typeof createImageBitmap === 'function' && video.readyState >= 2) {
+    try {
+      const bmp = await createImageBitmap(video);
+      if (bmp && bmp.width > 0) {
+        return {
+          source: bmp,
+          vw: bmp.width,
+          vh: bmp.height,
+          release: () => {
+            try {
+              bmp.close();
+            } catch {
+              // ignore
+            }
+          },
+        };
+      }
+    } catch {
+      // Fallback cleanly to drawing <video> directly
+    }
+  }
+  return { source: video, vw, vh, release: () => {} };
+}
+
 async function seekVideoToTime(video: HTMLVideoElement, targetSec: number): Promise<void> {
   const clamped = Math.max(0, Math.min(Math.max(0, (video.duration || 60) - 0.02), targetSec));
-  if (Math.abs(video.currentTime - clamped) < 0.008 && video.readyState >= 2) {
+  if (Math.abs(video.currentTime - clamped) < 0.004 && video.readyState >= 2) {
     return;
   }
   await new Promise<void>((resolve) => {
@@ -433,7 +477,8 @@ async function seekVideoToTime(video: HTMLVideoElement, targetSec: number): Prom
       resolve();
     };
     const onSeeked = () => finish();
-    const timer = window.setTimeout(finish, 450);
+    // Generous 1800ms safety timeout so mobile B-frame GOP decodes never get skipped prematurely
+    const timer = window.setTimeout(finish, 1800);
     video.addEventListener('seeked', onSeeked);
     try {
       video.currentTime = clamped;
@@ -441,18 +486,19 @@ async function seekVideoToTime(video: HTMLVideoElement, targetSec: number): Prom
       finish();
     }
   });
+  await waitForDecodedVideoFrame(video);
 }
 
 function drawVideoCoverInRect(
   ctx: CanvasRenderingContext2D,
-  video: HTMLVideoElement,
+  source: CanvasImageSource,
+  vw: number,
+  vh: number,
   dx: number,
   dy: number,
   dw: number,
   dh: number
 ) {
-  const vw = video.videoWidth || 1080;
-  const vh = video.videoHeight || 1920;
   const srcRatio = vw / vh;
   const dstRatio = dw / dh;
 
@@ -469,7 +515,7 @@ function drawVideoCoverInRect(
     sy = (vh - sh) / 2;
   }
 
-  ctx.drawImage(video, sx, sy, sw, sh, dx, dy, dw, dh);
+  ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
 function drawRoundedTopRect(
@@ -499,10 +545,13 @@ function renderCompositeFrame(params: {
   frameIdx: number;
   fps: number;
   project: ReelProject;
-  video: HTMLVideoElement;
+  videoSource: CanvasImageSource;
+  videoW: number;
+  videoH: number;
   motionSnapshots: Map<string, HTMLImageElement[]>;
 }) {
-  const { ctx, width, height, frameIdx, fps, project, video, motionSnapshots } = params;
+  const { ctx, width, height, frameIdx, fps, project, videoSource, videoW, videoH, motionSnapshots } =
+    params;
   const sec = frameIdx / fps;
   const activeSeg: TimelineSegment =
     project.segments.find((s) => sec >= s.startSec - 0.001 && sec < s.endSec) ||
@@ -583,7 +632,7 @@ function renderCompositeFrame(params: {
       drawRoundedTopRect(ctx, marginX, pipTop, pipW, pipH, radius);
       ctx.clip();
       ctx.filter = 'contrast(1.05) saturate(1.06)';
-      drawVideoCoverInRect(ctx, video, marginX, pipTop, pipW, pipH);
+      drawVideoCoverInRect(ctx, videoSource, videoW, videoH, marginX, pipTop, pipW, pipH);
       ctx.filter = 'none';
       ctx.restore();
     } else {
@@ -599,7 +648,7 @@ function renderCompositeFrame(params: {
       ctx.scale(scale, scale);
       ctx.translate(-width * 0.5, -height * 0.42);
       ctx.filter = 'contrast(1.05) saturate(1.06)';
-      drawVideoCoverInRect(ctx, video, 0, 0, width, height);
+      drawVideoCoverInRect(ctx, videoSource, videoW, videoH, 0, 0, width, height);
       ctx.filter = 'none';
       ctx.restore();
 
@@ -766,21 +815,34 @@ async function exportViaMediaRecorderFallback(params: {
     const activeSeg =
       project.segments.find((s) => sec >= s.startSec - 0.001 && sec < s.endSec) ||
       project.segments[project.segments.length - 1];
+    const isFullscreenMotion =
+      activeSeg?.type === 'motion_highlight' && activeSeg.runtimeMotion?.mode === 'fullscreen';
     const sourceSec = activeSeg
       ? activeSeg.sourceStartSec + Math.max(0, sec - activeSeg.startSec)
       : sec;
 
-    await seekVideoToTime(video, sourceSec);
-    renderCompositeFrame({
-      ctx,
-      width: canvas.width,
-      height: canvas.height,
-      frameIdx,
-      fps,
-      project,
-      video,
-      motionSnapshots,
-    });
+    if (!isFullscreenMotion) {
+      await seekVideoToTime(video, sourceSec);
+    }
+    const frameGrab = isFullscreenMotion
+      ? { source: video, vw: 1080, vh: 1920, release: () => {} }
+      : await grabFreshVideoFrameSource(video);
+    try {
+      renderCompositeFrame({
+        ctx,
+        width: canvas.width,
+        height: canvas.height,
+        frameIdx,
+        fps,
+        project,
+        videoSource: frameGrab.source,
+        videoW: frameGrab.vw,
+        videoH: frameGrab.vh,
+        motionSnapshots,
+      });
+    } finally {
+      frameGrab.release();
+    }
 
     const targetElapsedMs = ((frameIdx + 1) / fps) * 1000;
     const actualElapsedMs = performance.now() - startWall;
@@ -977,27 +1039,40 @@ export async function exportReelInBrowser(params: {
       const activeSeg =
         project.segments.find((s) => sec >= s.startSec - 0.001 && sec < s.endSec) ||
         project.segments[project.segments.length - 1];
+      const isFullscreenMotion =
+        activeSeg?.type === 'motion_highlight' && activeSeg.runtimeMotion?.mode === 'fullscreen';
       const sourceSec = activeSeg
         ? activeSeg.sourceStartSec + Math.max(0, sec - activeSeg.startSec)
         : sec;
 
-      await seekVideoToTime(video, sourceSec);
-      renderCompositeFrame({
-        ctx,
-        width: targetW,
-        height: targetH,
-        frameIdx,
-        fps,
-        project,
-        video,
-        motionSnapshots,
-      });
+      if (!isFullscreenMotion) {
+        await seekVideoToTime(video, sourceSec);
+      }
+      const frameGrab = isFullscreenMotion
+        ? { source: video, vw: 1080, vh: 1920, release: () => {} }
+        : await grabFreshVideoFrameSource(video);
+      try {
+        renderCompositeFrame({
+          ctx,
+          width: targetW,
+          height: targetH,
+          frameIdx,
+          fps,
+          project,
+          videoSource: frameGrab.source,
+          videoW: frameGrab.vw,
+          videoH: frameGrab.vh,
+          motionSnapshots,
+        });
+      } finally {
+        frameGrab.release();
+      }
 
       const vf = new VideoFrame(canvas, {
         timestamp: frameIdx * frameDurationUs,
         duration: frameDurationUs,
       });
-      videoEncoder.encode(vf, { keyFrame: frameIdx % 60 === 0 });
+      videoEncoder.encode(vf, { keyFrame: frameIdx % 30 === 0 });
       vf.close();
 
       if (frameIdx % 4 === 0) {
@@ -1024,6 +1099,9 @@ export async function exportReelInBrowser(params: {
 
       for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
         if (encoderError) throw encoderError;
+        while (audioEncoder.encodeQueueSize > 8) {
+          await sleep(5);
+        }
         const count = Math.min(chunkFrames, totalSamples - offset);
         const planar = new Float32Array(count * chCount);
         for (let ch = 0; ch < chCount; ch++) {

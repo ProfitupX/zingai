@@ -684,12 +684,16 @@ export function drawCanvasCaptions(params: {
 
           case 'outline_stroke': {
             ctx.save();
-            ctx.shadowColor = 'rgba(0,0,0,0.65)';
-            ctx.shadowBlur = 14;
+            ctx.shadowColor = 'rgba(0,0,0,0.85)';
+            ctx.shadowBlur = 16;
             ctx.shadowOffsetY = 6;
             ctx.strokeStyle = baseTextColor;
-            ctx.lineWidth = 3;
+            ctx.lineWidth = 5;
+            ctx.lineJoin = 'round';
             ctx.strokeText(item.text, 0, 1);
+            ctx.shadowColor = 'transparent';
+            ctx.fillStyle = 'rgba(18, 17, 20, 0.34)';
+            ctx.fillText(item.text, 0, 1);
             ctx.restore();
             break;
           }
@@ -797,8 +801,9 @@ export function drawCanvasTransition(params: {
   ctx.save();
 
   if (type === 'slide_up_card') {
-    if (localFrame <= 9) {
-      const yOffset = interpolateClamp(localFrame, [0, 9], [0, -height * 1.05]);
+    if (localFrame <= 8) {
+      const yOffset = interpolateClamp(localFrame, [0, 8], [0, -height * 1.05]);
+      ctx.globalAlpha = interpolateClamp(localFrame, [0, 8], [0.42, 0]);
       ctx.fillStyle = accentColor;
       ctx.fillRect(0, yOffset, width, height);
     }
@@ -807,19 +812,19 @@ export function drawCanvasTransition(params: {
   }
 
   if (type === 'zoom_burst') {
-    if (localFrame <= 8) {
-      const scale = interpolateClamp(localFrame, [0, 8], [0.2, 2.2]);
+    if (localFrame <= 7) {
+      const scale = interpolateClamp(localFrame, [0, 7], [0.45, 2.0]);
       const alpha =
         localFrame <= 2
-          ? interpolateClamp(localFrame, [0, 2], [0.95, 0.55])
-          : interpolateClamp(localFrame, [2, 8], [0.55, 0]);
+          ? interpolateClamp(localFrame, [0, 2], [0.38, 0.22])
+          : interpolateClamp(localFrame, [2, 7], [0.22, 0]);
       ctx.globalAlpha = alpha;
       ctx.translate(width / 2, height / 2);
       ctx.scale(scale, scale);
       const r = Math.max(width, height) * 0.72;
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-      g.addColorStop(0, '#FFFFFF');
-      g.addColorStop(0.45, `${accentColor}88`);
+      g.addColorStop(0, 'rgba(255,255,255,0.85)');
+      g.addColorStop(0.45, `${accentColor}66`);
       g.addColorStop(1, 'transparent');
       ctx.fillStyle = g;
       ctx.fillRect(-r, -r, r * 2, r * 2);
@@ -829,30 +834,31 @@ export function drawCanvasTransition(params: {
   }
 
   if (type === 'glitch_cut') {
-    if (localFrame <= 6) {
-      const alpha = interpolateClamp(localFrame, [0, 6], [0.85, 0]);
-      const shift = localFrame % 2 === 0 ? 22 : -18;
+    if (localFrame <= 5) {
+      const alpha = interpolateClamp(localFrame, [0, 5], [0.38, 0]);
+      const shift = localFrame % 2 === 0 ? 18 : -14;
       ctx.globalAlpha = alpha;
       ctx.globalCompositeOperation = 'screen';
       ctx.fillStyle = '#D4F458';
-      ctx.fillRect(shift, height * 0.18, width, (120 * width) / 1080);
+      ctx.fillRect(shift, height * 0.22, width, (64 * width) / 1080);
       ctx.fillStyle = '#FA4CA5';
-      ctx.fillRect(-shift * 1.4, height * 0.56, width, (90 * width) / 1080);
+      ctx.fillRect(-shift * 1.4, height * 0.58, width, (54 * width) / 1080);
     }
     ctx.restore();
     return;
   }
 
   if (type === 'accent_wipe') {
-    const progress = interpolateClamp(localFrame, [0, 10], [0, 1]);
+    const progress = interpolateClamp(localFrame, [0, 9], [0, 1]);
     const xPct = progress <= 0.45 ? interpolateClamp(progress, [0, 0.45], [-1.2, 0]) : interpolateClamp(progress, [0.45, 1], [0, 1.3]);
+    ctx.globalAlpha = 0.45;
     ctx.translate(width * xPct, 0);
     ctx.transform(1, 0, -0.21, 1, 0, 0);
     const g = ctx.createLinearGradient(-width * 0.1, 0, width * 1.1, 0);
     g.addColorStop(0, 'transparent');
-    g.addColorStop(0.18, accentColor);
-    g.addColorStop(0.82, accentColor);
-    g.addColorStop(0.95, 'rgba(255,255,255,0.9)');
+    g.addColorStop(0.25, `${accentColor}99`);
+    g.addColorStop(0.75, `${accentColor}CC`);
+    g.addColorStop(0.92, 'rgba(255,255,255,0.65)');
     g.addColorStop(1, 'transparent');
     ctx.fillStyle = g;
     ctx.fillRect(-width * 0.2, -height * 0.1, width * 1.4, height * 1.2);
@@ -861,11 +867,11 @@ export function drawCanvasTransition(params: {
   }
 
   if (type === 'flash_cut') {
-    if (localFrame <= 7) {
+    if (localFrame <= 6) {
       const alpha =
         localFrame <= 2
-          ? interpolateClamp(localFrame, [0, 2], [0.9, 0.45])
-          : interpolateClamp(localFrame, [2, 7], [0.45, 0]);
+          ? interpolateClamp(localFrame, [0, 2], [0.28, 0.14])
+          : interpolateClamp(localFrame, [2, 6], [0.14, 0]);
       ctx.globalAlpha = alpha;
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, width, height);
@@ -875,19 +881,19 @@ export function drawCanvasTransition(params: {
   }
 
   if (type === 'whip_zoom') {
-    if (localFrame <= 8) {
+    if (localFrame <= 7) {
       const alpha =
         localFrame <= 3
-          ? interpolateClamp(localFrame, [0, 3], [0.45, 0.2])
-          : interpolateClamp(localFrame, [3, 8], [0.2, 0]);
-      const scale = interpolateClamp(localFrame, [0, 8], [0.8, 1.38]);
+          ? interpolateClamp(localFrame, [0, 3], [0.24, 0.1])
+          : interpolateClamp(localFrame, [3, 7], [0.1, 0]);
+      const scale = interpolateClamp(localFrame, [0, 7], [0.85, 1.35]);
       ctx.globalAlpha = alpha;
       ctx.translate(width / 2, height / 2);
       ctx.scale(scale, scale);
       const r = Math.max(width, height);
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-      g.addColorStop(0, 'rgba(255,255,255,0.75)');
-      g.addColorStop(0.55, 'rgba(244,244,244,0.22)');
+      g.addColorStop(0, 'rgba(255,255,255,0.55)');
+      g.addColorStop(0.55, 'rgba(244,244,244,0.16)');
       g.addColorStop(1, 'transparent');
       ctx.fillStyle = g;
       ctx.fillRect(-r, -r, r * 2, r * 2);
@@ -896,15 +902,15 @@ export function drawCanvasTransition(params: {
     return;
   }
 
-  // Default: light_sweep
-  if (localFrame <= 9) {
-    const progress = interpolateClamp(localFrame, [0, 8], [0, 1]);
+  // Default: soft editorial light_sweep
+  if (localFrame <= 8) {
+    const progress = interpolateClamp(localFrame, [0, 7], [0, 1]);
     const sweepX = interpolateClamp(progress, [0, 1], [-1.2, 1.5]);
     const alpha =
       localFrame <= 2
-        ? interpolateClamp(localFrame, [0, 2], [0.58, 0.34])
-        : interpolateClamp(localFrame, [2, 8], [0.34, 0]);
-    ctx.globalAlpha = alpha * 0.2;
+        ? interpolateClamp(localFrame, [0, 2], [0.28, 0.16])
+        : interpolateClamp(localFrame, [2, 7], [0.16, 0]);
+    ctx.globalAlpha = alpha * 0.12;
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, width, height);
 
@@ -913,9 +919,9 @@ export function drawCanvasTransition(params: {
     ctx.transform(1, 0, -0.32, 1, 0, 0);
     const g = ctx.createLinearGradient(0, 0, width * 1.4, 0);
     g.addColorStop(0, 'transparent');
-    g.addColorStop(0.22, 'transparent');
-    g.addColorStop(0.5, 'rgba(255,255,255,0.85)');
-    g.addColorStop(0.78, 'transparent');
+    g.addColorStop(0.28, 'transparent');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.75)');
+    g.addColorStop(0.72, 'transparent');
     g.addColorStop(1, 'transparent');
     ctx.fillStyle = g;
     ctx.fillRect(-width * 0.3, -height * 0.3, width * 1.6, height * 1.6);

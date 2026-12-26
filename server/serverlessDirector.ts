@@ -465,21 +465,21 @@ ${worldStyleCatalog}`
     style.highlightFrequency === 'none'
       ? `VISUAL SEGMENTS: Set ALL segments to type="a_roll" (NO "motion_highlight").`
       : `DYNAMIC MOTION GRAPHICS + EXACT FRAMED ENTITY IMAGES:
-- Keep spoken storytelling clear (~45%-55% clean "a_roll" speaker captions) while weaving visual variety.
-- Choose **${style.highlightFrequency === 'high' ? '5 to 8' : '4 to 6'}** key moments (1.3s to 2.4s each) across the timeline for type="motion_highlight".
-- Aim for a 50/50 mix: half animated vector SVG illustrations/charts (\`"imageQuery": ""\`), and half exact real-photo-framed motion cards where a concrete brand, device, person, car, app, or place is mentioned!
-- Pick "motionMode": "split_pip", "fullscreen", or "overlay".
+- Keep spoken storytelling natural & connected (~55%-65% clean "a_roll" speaker captions) while weaving visual variety.
+- Choose **${style.highlightFrequency === 'high' ? '3 to 5' : '2 to 4'}** key moments (1.5s to 2.5s each — NEVER brief <1.3s flashes) across the timeline for type="motion_highlight".
+- Prefer "motionMode": "split_pip" (keeps speaker visible at bottom) on most beats, and use "fullscreen" ONLY once or twice on strong climax points (avoid tiny floating "overlay" pills unless clearly additive).
 - Write vivid art-direction in "motionBrief".
-- CRITICAL EXACT PHOTO RULE FOR "imageQuery": Only fill "imageQuery" (2-4 English words) with the exact brand/model/person spoken (e.g. "OnePlus smartphone", "iPhone 16 Pro"). Leave "imageQuery": "" for stats or abstract ideas.`;
+- CRITICAL EXACT PHOTO RULE FOR "imageQuery": ONLY fill "imageQuery" (2-4 English words) when the speaker literally names a **specific concrete product, brand, famous person, landmark, city, or hardware** (e.g. "OnePlus smartphone", "iPhone 16 Pro", "Tesla Cybertruck", "Burj Khalifa"). Leave "imageQuery": "" (empty!) for ALL abstract ideas, emotions, motivation, faith, courage, glory, mindset, or general verbs — animated SVG vector illustrations look 10x better than random stock photos!`;
 
   const typographyGuidance = cloned
     ? `STRICT 1:1 CLONE WORD STYLES: Use strictly [${allowedList.join(', ')}].`
-    : `RICH MIXED TYPOGRAPHY & LIGHT TRANSITIONS:
-- Across every 10-16 words, AT LEAST 7 to 12 words MUST use varied expressive styles across "bold", "serif_italic", "script", "highlight_box", "lime_sticker", "pink_glow", "underline", "circle_sketch", "outline_stroke", "gradient_text", "mono_badge", "marker_highlight", "shadow_3d".
-- Pick a crisp light transition ("light_sweep", "whip_zoom", "accent_wipe", or "zoom_burst") ONLY when entering 2 to 4 key "motion_highlight" beats.`;
+    : `RICH MIXED TYPOGRAPHY & SUBTLE TRANSITIONS:
+- Across every 10-16 words, AT LEAST 7 to 12 words MUST use varied expressive styles across "bold", "serif_italic", "script", "highlight_box", "lime_sticker", "pink_glow", "underline", "circle_sketch", "gradient_text", "mono_badge", "marker_highlight", "shadow_3d". (Avoid overusing hollow "outline_stroke" on outdoor bright videos.)
+- Transitions: Use "none" on normal A-roll cuts! Pick ONLY a subtle "light_sweep" or "whip_zoom" on at most 1 to 2 major topic-shift "motion_highlight" beats — NEVER flash or blink on every cut.`;
 
-  return `You are an elite Reels Editorial Director, Raw-Footage Tight-Cut Editor, Motion-Graphics Art Director, and Sound Designer.
-FIRST polish the raw recording by finding stutters, repeated false-starts, hesitations & unnecessary chatter, THEN build the highest-retention edit plan for these ${words.length} verbatim words (raw duration: ${durationSec.toFixed(2)}s).
+  return `You are an elite Reels Editorial Director, Story-First Editor, Motion-Graphics Art Director, and Sound Designer.
+Preserve natural storytelling, emotional & cinematic breathing pauses — ONLY remove actual awkward stutters ("uhh/umm/err"), accidental false-starts, or dead gaps longer than 1.2s. If the raw recording already flows well, keep its natural cadence intact!
+Build a clean, high-retention edit plan for these ${words.length} verbatim words (raw duration: ${durationSec.toFixed(2)}s).
 
 VERIFIED INDEXED WORDS (index:word[start-end]):
 ${indexedWords}
@@ -494,10 +494,10 @@ ${highlightGuidance}
 UNIQUE AUDIO DESIGN PER VIDEO:
 - Keep spoken voice crystal clear.
 - Compose a topic-tailored "customBgmSpec" with specific moodLabel & unique chord/tempo parameters.
-- Provide specific "sfxQuery" + "customSfxSpec" ONLY on "motion_highlight" entries.
+- Provide subtle, tasteful "sfxQuery" + soft "customSfxSpec" ONLY on "motion_highlight" entries.
 
 RAW CLEANING & SEGMENT RULES:
-1. Put filler/stutter/false-start word indices into "discardWordIndices" and set "dropSegment": true on junk intro/outro chatter segments.
+1. Only put clear filler/stutter/false-start word indices into "discardWordIndices" and set "dropSegment": true ONLY on actual dead noise or accidental mic-check intro/outro chatter — NEVER delete meaningful storytelling pauses.
 2. "segments" MUST cover EVERY word index from 0 to ${words.length - 1} contiguously.
 3. "wordStyles" MUST have length ${words.length}.
 4. ${typographyGuidance}
@@ -662,18 +662,23 @@ export function buildContiguousTimelineFromWords(
     const segDur = end - start;
 
     const chosenTransition: TransitionType =
-      VALID_TRANSITIONS.includes(seg.transitionIn) && seg.transitionIn !== 'none'
+      wantsMotion &&
+      VALID_TRANSITIONS.includes(seg.transitionIn) &&
+      seg.transitionIn !== 'none' &&
+      seg.transitionIn !== 'flash_cut' &&
+      seg.transitionIn !== 'glitch_cut'
         ? seg.transitionIn
-        : wantsMotion && style.preferredTransition && style.preferredTransition !== 'none'
-          ? style.preferredTransition
-          : 'none';
+        : 'none';
 
+    // Default to cohesive split_pip so storytelling speaker stays anchored without abrupt dark flashes
     const visualMode: 'fullscreen' | 'split_pip' | 'overlay' =
-      seg.motionMode === 'fullscreen' || seg.motionMode === 'overlay'
-        ? seg.motionMode
+      seg.motionMode === 'fullscreen' && segDur >= 1.45
+        ? 'fullscreen'
         : style.layoutMode === 'split_pip_bottom'
           ? 'split_pip'
-          : 'fullscreen';
+          : seg.motionMode === 'fullscreen'
+            ? 'fullscreen'
+            : 'split_pip';
 
     if (wantsMotion && segDur > MAX_MOTION_DURATION_SEC + 0.25) {
       const maxSplitTime = start + 2.25;
@@ -839,7 +844,8 @@ export function buildContiguousTimelineFromWords(
       for (let wi = 1; wi < cleanRawList.length; wi++) {
         const prevW = cleanRawList[wi - 1];
         const currW = cleanRawList[wi];
-        if (currW.startSec - prevW.endSec > 0.32) {
+        // Preserve natural storytelling & dramatic pauses up to 1.15s; only trim awkward >1.15s dead gaps
+        if (currW.startSec - prevW.endSec > 1.15) {
           wordRuns.push(currentRun);
           currentRun = [currW];
         } else {
@@ -851,8 +857,8 @@ export function buildContiguousTimelineFromWords(
       wordRuns.forEach((runWords, rIdx) => {
         const firstW = runWords[0];
         const lastW = runWords[runWords.length - 1];
-        const rawSrcStart = Math.max(cleanSeg.sourceStartSec, firstW.startSec - 0.08);
-        const rawSrcEnd = Math.min(cleanSeg.sourceEndSec, lastW.endSec + 0.1);
+        const rawSrcStart = Math.max(cleanSeg.sourceStartSec, firstW.startSec - 0.14);
+        const rawSrcEnd = Math.min(cleanSeg.sourceEndSec, lastW.endSec + 0.16);
 
         const srcStart = +Math.max(0, snap30(rawSrcStart)).toFixed(3);
         const srcEnd = +Math.max(srcStart + 0.3, snap30(rawSrcEnd)).toFixed(3);
@@ -902,27 +908,34 @@ export function buildContiguousTimelineFromWords(
 
     let motionSeen = 0;
     let transitionsSeen = 0;
+    let lastTransitionSec = -10;
     for (let mi = 0; mi < mergedChunks.length; mi++) {
       const c = mergedChunks[mi];
       if (c.type === 'motion_highlight') {
-        motionSeen++;
-        // Cap at 5 motion beats so ALL motion scenes generate in 1 single API call
-        if (motionSeen > 5) {
+        const segDur = c.sourceEndSec - c.sourceStartSec;
+        // Convert micro-short <1.25s beats back to smooth A-roll so visuals don't blink on & off
+        if (segDur < 1.25 || motionSeen >= 5) {
           c.type = 'a_roll';
           c.runtimeMotion = undefined;
+          c.transitionIn = 'none';
+        } else {
+          motionSeen++;
         }
       }
-      if (mi === 0) {
+      if (mi === 0 || c.type !== 'motion_highlight') {
         c.transitionIn = 'none';
       } else if (c.transitionIn !== 'none') {
+        // Space transitions at least 4.5s apart & cap at 2 per Reel so cuts never strobe/blink
+        if (transitionsSeen >= 2 || c.startSec - lastTransitionSec < 4.5) {
+          c.transitionIn = 'none';
+        } else {
+          transitionsSeen++;
+          lastTransitionSec = c.startSec;
+        }
+      } else if (transitionsSeen < 1 && mi > 0 && c.startSec - lastTransitionSec >= 5.0) {
+        c.transitionIn = 'light_sweep';
         transitionsSeen++;
-        if (transitionsSeen > 4) c.transitionIn = 'none';
-      } else if (c.type === 'motion_highlight' && transitionsSeen < 3) {
-        c.transitionIn =
-          style.preferredTransition && style.preferredTransition !== 'none'
-            ? style.preferredTransition
-            : 'light_sweep';
-        transitionsSeen++;
+        lastTransitionSec = c.startSec;
       }
     }
 
@@ -966,12 +979,10 @@ export function buildContiguousTimelineFromWords(
               `Animated vector motion illustration & editorial kinetic card highlighting: "${picked.words.map((w) => w.text).join(' ')}"`
             );
           }
-          if (picked.transitionIn === 'none' && transitionsSeen < 3) {
-            picked.transitionIn =
-              style.preferredTransition && style.preferredTransition !== 'none'
-                ? style.preferredTransition
-                : 'light_sweep';
+          if (picked.transitionIn === 'none' && transitionsSeen < 2 && picked.startSec - lastTransitionSec >= 4.5) {
+            picked.transitionIn = 'light_sweep';
             transitionsSeen++;
+            lastTransitionSec = picked.startSec;
           }
           added++;
         }

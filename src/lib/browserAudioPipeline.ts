@@ -148,14 +148,10 @@ function detectSilencesAndSpeech(
 
   sorted.sort();
   const noiseFloor = sorted[Math.floor(numFrames * 0.14)] || 0.005;
-  const peakEnergy = sorted[Math.floor(numFrames * 0.96)] || 0.1;
-  // Adaptive silence gate (~ -28dB below speech peaks or 2.2x room floor)
-  const silenceThreshold = Math.max(
-    0.008,
-    Math.min(0.055, Math.max(noiseFloor * 2.25, peakEnergy * 0.065))
-  );
+  // Conservative true-silence gate so quiet storytelling words & natural breaths are preserved
+  const silenceThreshold = Math.max(0.006, Math.min(0.032, noiseFloor * 1.9));
 
-  const minSilenceFrames = Math.ceil(0.45 / stepSec); // >= 450ms pause counts as silence
+  const minSilenceFrames = Math.ceil(1.15 / stepSec); // Only cut awkward >= 1.15s dead air; keep storytelling pauses!
   const silences: SilenceGap[] = [];
   let silenceStartFrame: number | null = null;
 
@@ -181,7 +177,7 @@ function detectSilencesAndSpeech(
   if (silenceStartFrame !== null && numFrames - silenceStartFrame >= minSilenceFrames) {
     const s = Number((silenceStartFrame * stepSec).toFixed(2));
     const e = Number(durationSec.toFixed(2));
-    if (e - s >= 0.45) {
+    if (e - s >= 1.15) {
       silences.push({
         startSec: s,
         endSec: e,
@@ -190,18 +186,18 @@ function detectSilencesAndSpeech(
     }
   }
 
-  // Build speech windows by inverting long silences with 80ms breathing pads
+  // Build speech windows with generous breathing pads (+0.18s tail / -0.14s lead-in)
   const speechWindows: SpeechWindow[] = [];
   let cursor = 0;
   for (const gap of silences) {
-    const speechEnd = Math.min(durationSec, gap.startSec + 0.08);
-    if (speechEnd - cursor >= 0.14) {
+    const speechEnd = Math.min(durationSec, gap.startSec + 0.18);
+    if (speechEnd - cursor >= 0.16) {
       speechWindows.push({
         startSec: Number(cursor.toFixed(2)),
         endSec: Number(speechEnd.toFixed(2)),
       });
     }
-    cursor = Math.max(cursor, gap.endSec - 0.08);
+    cursor = Math.max(cursor, gap.endSec - 0.14);
   }
   if (durationSec - cursor >= 0.14) {
     speechWindows.push({

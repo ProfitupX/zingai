@@ -512,9 +512,10 @@ export const KineticCaptionLayer: React.FC<KineticCaptionLayerProps> = ({
                   fontSize: `${baseSize + 10}px`,
                   lineHeight: 1.0,
                   letterSpacing: '0.02em',
-                  color: 'transparent',
-                  WebkitTextStroke: `2.5px ${baseTextColor}`,
-                  filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.65))',
+                  color: 'rgba(18, 17, 20, 0.34)',
+                  WebkitTextStroke: `3px ${baseTextColor}`,
+                  paintOrder: 'stroke fill',
+                  filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.82))',
                 }}
               >
                 {displayText}

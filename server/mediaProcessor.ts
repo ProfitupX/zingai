@@ -153,8 +153,8 @@ export async function extractKeyframes(
 
 export async function detectSilences(
   audioOrVideoPath: string,
-  noiseDb = -32,
-  minDuration = 0.42
+  noiseDb = -35,
+  minDuration = 1.15
 ): Promise<SilenceGap[]> {
   try {
     const { stderr } = await execFileAsync(getFfmpeg(), [
