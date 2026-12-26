@@ -3,6 +3,7 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
 import multer from 'multer';
+import os from 'os';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { ClipLengthPreset, FramingMode } from '../src/types/clipFactory';
@@ -1308,6 +1309,15 @@ process.on('uncaughtException', (err) => {
 
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`🎬 ZingAI Studio API running at http://localhost:${PORT}`);
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      const fam = String(net.family);
+      if ((fam === 'IPv4' || fam === '4') && !net.internal) {
+        console.log(`📱 LAN API reachable at http://${net.address}:${PORT} (${name})`);
+      }
+    }
+  }
 });
 server.requestTimeout = 300_000;
 server.headersTimeout = 65_000;

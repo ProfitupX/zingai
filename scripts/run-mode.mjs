@@ -6,6 +6,20 @@ import path from 'path';
 const modeArg = process.argv[2] === 'local' ? 'local' : 'saas';
 const cmdArg = process.argv[3] || 'dev';
 
+function getLanIpv4Addresses() {
+  const ips = [];
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      const fam = typeof net.family === 'string' ? net.family : String(net.family);
+      if ((fam === 'IPv4' || fam === '4') && !net.internal) {
+        ips.push({ iface: name, address: net.address });
+      }
+    }
+  }
+  return ips;
+}
+
 function getFreeBytes(dirPath) {
   try {
     fs.mkdirSync(dirPath, { recursive: true });
@@ -73,6 +87,19 @@ function buildRuntimeEnv() {
 
 const env = buildRuntimeEnv();
 
+if (cmdArg !== 'build') {
+  const lanIps = getLanIpv4Addresses();
+  const port = cmdArg === 'start' ? Number(process.env.PORT || 3001) : 5173;
+  if (lanIps.length > 0) {
+    console.log('');
+    console.log('📱 Mobile / Shared Wi-Fi LAN URLs:');
+    for (const item of lanIps) {
+      console.log(`   -> http://${item.address}:${port}  (${item.iface})`);
+    }
+    console.log('');
+  }
+}
+
 const run = (command, args) =>
   new Promise((resolve) => {
     const child = spawn(command, args, {
@@ -97,7 +124,7 @@ if (cmdArg === 'build') {
     'UI,API',
     '-c',
     'cyan,magenta',
-    '"npx vite --port 5173"',
+    '"npx vite --host 0.0.0.0 --port 5173"',
     '"npx tsx watch --exclude .remotion-tmp --exclude renders --exclude uploads --exclude dist --exclude public server/index.ts"',
   ]);
   process.exit(code);
