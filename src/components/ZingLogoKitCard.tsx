@@ -1,7 +1,7 @@
 import { Player } from '@remotion/player';
 import { Download, Film, Image as ImageIcon, Loader2, Palette, Sparkles } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { apiUrl } from '../lib/apiClient';
+import { apiUrl, parseApiJson, subscribeRenderJob } from '../lib/apiClient';
 import { ZingLogoMotionComposition } from '../remotion/ZingLogoMotionComposition';
 import { ZingLogoMark, buildZingIconSvgString } from './ZingLogoMark';
 
@@ -55,30 +55,22 @@ export const ZingLogoKitCard: React.FC = () => {
 
   useEffect(() => {
     if (!logoJobId) return;
-    let active = true;
-    const timer = setInterval(async () => {
-      try {
-        const res = await fetch(apiUrl(`/api/render/${logoJobId}`));
-        const data = await res.json();
-        if (!active) return;
+    return subscribeRenderJob(logoJobId, {
+      onUpdate: (data) => {
         setLogoProgress(data.progress || 0);
         if (data.status === 'done') {
           setLogoStatus('done');
           setLogoMp4Url(data.outputUrl || null);
-          clearInterval(timer);
         } else if (data.status === 'error') {
           setLogoStatus('error');
           setLogoErr(data.error || 'Logo MP4 export failed');
-          clearInterval(timer);
         }
-      } catch {
-        // ignore transient poll
-      }
-    }, 850);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
+      },
+      onError: (message) => {
+        setLogoStatus('error');
+        setLogoErr(message);
+      },
+    });
   }, [logoJobId]);
 
   const handleRenderLogoMp4 = async () => {
@@ -92,8 +84,7 @@ export const ZingLogoKitCard: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ variant: motionVariant, subtitle: 'AI REELS STUDIO' }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to render logo motion MP4');
+      const data = await parseApiJson<{ jobId: string }>(res, 'Failed to render logo motion MP4');
       setLogoJobId(data.jobId);
     } catch (err) {
       setLogoStatus('error');

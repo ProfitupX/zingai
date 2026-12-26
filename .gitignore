@@ -8,6 +8,7 @@ renders/
 data/
 /samples/
 .remotion/
+.remotion-tmp/
 .vscode/
 .DS_Store
 *.mp4

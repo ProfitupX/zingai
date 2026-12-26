@@ -1292,6 +1292,14 @@ if (fs.existsSync(distDir)) {
   });
 }
 
+process.on('unhandledRejection', (reason) => {
+  console.error('[ZingAI API] Unhandled Rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[ZingAI API] Uncaught Exception:', err);
+});
+
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`🎬 ZingAI Studio API running at http://localhost:${PORT}`);
 });

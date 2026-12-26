@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Loader2, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiUrl, getApiBaseUrl, parseApiJson } from '../lib/apiClient';
+import { apiUrl, getApiBaseUrl, parseApiJson, subscribeRenderJob } from '../lib/apiClient';
 import { IS_OWNER_LOCAL_MODE } from '../lib/appMode';
 import { exportReelInBrowser } from '../lib/browserMp4Exporter';
 import { ReelProject } from '../types/timeline';
@@ -126,30 +126,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   useEffect(() => {
     if (!jobId) return;
-    let active = true;
-
-    const timer = setInterval(async () => {
-      try {
-        const res = await fetch(apiUrl(`/api/render/${jobId}`));
-        const data = await parseApiJson<RenderState>(res, 'Failed to check export status');
-        if (!active) return;
-        setRenderState(data);
-        if (data.status === 'done' && !notifiedDoneRef.current) {
-          notifiedDoneRef.current = true;
-          onExportDone?.();
-        }
-        if (data.status === 'done' || data.status === 'error') {
-          clearInterval(timer);
-        }
-      } catch {
-        // Ignore transient poll errors
-      }
-    }, 900);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
+    return subscribeRenderJob<RenderState>(
+      jobId,
+      {
+        onUpdate: (data) => {
+          setRenderState((prev) => ({ ...prev, ...data, progress: data.progress ?? prev.progress }));
+          if (data.status === 'done' && !notifiedDoneRef.current) {
+            notifiedDoneRef.current = true;
+            onExportDone?.();
+          }
+        },
+        onError: (message) => {
+          setRenderState((prev) => ({
+            ...prev,
+            status: 'error',
+            error: message,
+          }));
+        },
+      },
+      900
+    );
   }, [jobId]);
 
   return (

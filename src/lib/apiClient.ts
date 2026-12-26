@@ -53,3 +53,65 @@ export async function parseApiJson<T = Record<string, unknown>>(
 
   return parsed as T;
 }
+
+export interface PolledRenderJobState {
+  status: 'queued' | 'bundling' | 'rendering' | 'done' | 'error';
+  progress?: number;
+  outputUrl?: string;
+  exportedFilePath?: string;
+  error?: string;
+}
+
+/**
+ * Polls a background render job until completion or terminal failure, surfacing 404 restarts
+ * or repeated proxy/network drops cleanly instead of hanging at the last progress percentage.
+ */
+export function subscribeRenderJob<T extends PolledRenderJobState>(
+  jobId: string,
+  handlers: {
+    onUpdate: (data: T) => void;
+    onError: (message: string) => void;
+  },
+  intervalMs = 850
+): () => void {
+  let active = true;
+  let consecutiveFailures = 0;
+
+  const timer = setInterval(async () => {
+    try {
+      const res = await fetch(apiUrl(`/api/render/${jobId}`));
+      if (!active) return;
+
+      if (res.status === 404) {
+        clearInterval(timer);
+        handlers.onError('Render session was interrupted or server restarted. Please click Export again.');
+        return;
+      }
+
+      const data = await parseApiJson<T>(res, 'Failed to check render status');
+      if (!active) return;
+
+      consecutiveFailures = 0;
+      handlers.onUpdate(data);
+
+      if (data.status === 'done' || data.status === 'error') {
+        clearInterval(timer);
+      }
+    } catch (err) {
+      if (!active) return;
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= 4) {
+        clearInterval(timer);
+        const detail = err instanceof Error ? err.message : 'Lost connection to render server';
+        handlers.onError(
+          `Render server disconnected (${detail}). Free disk space on C:/workspace and restart local server if needed.`
+        );
+      }
+    }
+  }, intervalMs);
+
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
+}

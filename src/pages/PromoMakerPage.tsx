@@ -12,7 +12,7 @@ import {
 import React, { useEffect, useRef, useState } from 'react';
 import { VarenBurstIcon, VarenButton } from '../components/VarenMotifs';
 import { ZingLogoKitCard } from '../components/ZingLogoKitCard';
-import { apiUrl, getApiBaseUrl } from '../lib/apiClient';
+import { apiUrl, getApiBaseUrl, parseApiJson, subscribeRenderJob } from '../lib/apiClient';
 import { PromoReelComposition } from '../remotion/PromoReelComposition';
 import {
   DEFAULT_PROMO_PROJECT,
@@ -51,13 +51,16 @@ export const PromoMakerPage: React.FC<PromoMakerPageProps> = ({ currentStudioPro
       const fd = new FormData();
       fd.append('video', file);
       const res = await fetch(apiUrl('/api/promo/upload-clip'), { method: 'POST', body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Clip upload failed');
+      const data = await parseApiJson<{ url: string; sourcePath?: string; durationSec?: number }>(
+        res,
+        'Clip upload failed'
+      );
 
       setPromo((prev) => {
+        const dur = data.durationSec ?? 0;
         const nextDur =
-          data.durationSec > 1
-            ? Math.min(45, Math.max(4, Number(data.durationSec.toFixed(1))))
+          dur > 1
+            ? Math.min(45, Math.max(4, Number(dur.toFixed(1))))
             : prev.durationSec;
         return slot === 'before'
           ? {
@@ -83,30 +86,22 @@ export const PromoMakerPage: React.FC<PromoMakerPageProps> = ({ currentStudioPro
 
   useEffect(() => {
     if (!renderJobId) return;
-    let active = true;
-    const timer = setInterval(async () => {
-      try {
-        const res = await fetch(apiUrl(`/api/render/${renderJobId}`));
-        const data = await res.json();
-        if (!active) return;
+    return subscribeRenderJob(renderJobId, {
+      onUpdate: (data) => {
         setRenderProgress(data.progress || 0);
         if (data.status === 'done') {
           setRenderStatus('done');
           setExportedUrl(data.outputUrl || null);
-          clearInterval(timer);
         } else if (data.status === 'error') {
           setRenderStatus('error');
           setErrorMsg(data.error || 'Promo export failed');
-          clearInterval(timer);
         }
-      } catch {
-        // ignore transient poll
-      }
-    }, 850);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
+      },
+      onError: (message) => {
+        setRenderStatus('error');
+        setErrorMsg(message);
+      },
+    });
   }, [renderJobId]);
 
   const handleStartExport = async () => {
@@ -120,8 +115,7 @@ export const PromoMakerPage: React.FC<PromoMakerPageProps> = ({ currentStudioPro
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ promo }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to start marketing render');
+      const data = await parseApiJson<{ jobId: string }>(res, 'Failed to start marketing render');
       setRenderJobId(data.jobId);
     } catch (err) {
       setRenderStatus('error');
