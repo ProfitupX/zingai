@@ -75,6 +75,67 @@ export type VisualTemplateId =
   | 'split_comparison_vs'
   | 'minimal_typographic_cut';
 
+export type AiMotionBgStyle = 'solid' | 'editorial_grid' | 'radial_glow' | 'gradient_mesh';
+export type AiMotionEntrance = 'pop_spring' | 'slide_up' | 'zoom_reveal' | 'draw_in';
+export type AiMotionVectorAnim =
+  | 'draw_stroke'
+  | 'float_y'
+  | 'pulse_scale'
+  | 'spin_slow'
+  | 'grow_up'
+  | 'pop_in';
+
+export type AiMotionVectorSlot =
+  | 'center_hero'
+  | 'top_left_accent'
+  | 'top_right_accent'
+  | 'left_wing'
+  | 'right_wing';
+
+export interface AiMotionVectorLayer {
+  kind:
+    | 'svg_path'
+    | 'chart_bars'
+    | 'trend_line'
+    | 'progress_ring'
+    | 'spark_star'
+    | 'orbit_ring'
+    | 'arrow_pointer'
+    | 'checklist_pills';
+  /** Semantic stage region preventing coordinate collisions or clipping */
+  slot?: AiMotionVectorSlot;
+  /** Optional normalized coordinates (0..1) inside the visual stage */
+  xPct?: number;
+  yPct?: number;
+  wPct?: number;
+  hPct?: number;
+  /** Valid SVG path string in a 0..100 x 0..100 local viewBox */
+  pathD?: string;
+  fillColor?: string;
+  strokeColor?: string;
+  strokeWidth?: number;
+  anim?: AiMotionVectorAnim;
+  delayMs?: number;
+  bars?: Array<{ label: string; pct: number }>;
+  ringPct?: number;
+  centerLabel?: string;
+  items?: string[];
+}
+
+export interface AiMotionScene {
+  bgStyle: AiMotionBgStyle;
+  bgColor: string;
+  accentColor: string;
+  secondaryAccent: string;
+  entrance: AiMotionEntrance;
+  headline: string;
+  headlineStyle: 'sans_bold' | 'serif_italic' | 'red_marker' | 'pill_badge';
+  subline?: string;
+  kickerBadge?: string;
+  photoLayout: 'floating_card' | 'tilted_badge' | 'framed_hero' | 'none';
+  vectors: AiMotionVectorLayer[];
+}
+
 export interface RuntimeMotionCode {
   /** Split-PiP keeps speaker visible at bottom; fullscreen fills 9:16; overlay floats on top */
   mode: 'fullscreen' | 'split_pip' | 'overlay';
@@ -90,6 +151,7 @@ export interface RuntimeMotionCode {
   videoBrollUrl?: string;
   mediaQuery?: string;
   secondaryMediaQuery?: string;
+  aiScene?: AiMotionScene;
   html?: string;
   css?: string;
 }

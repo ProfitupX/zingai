@@ -8,6 +8,7 @@ import { ensureMixedTypography } from '../src/types/captionTemplates.js';
 import { WORLDWIDE_EDITING_PRESETS } from '../src/types/editingStyles.js';
 import { resolveLanguagePreset } from '../src/types/languages.js';
 import {
+  AiMotionScene,
   CaptionMode,
   CaptionWord,
   CustomBgmSpec,
@@ -117,10 +118,10 @@ export async function callGeminiWithRetry(
   bodyObj: any,
   fallbackChain = [
     primaryModel,
-    'gemini-3.8-flash',
     'gemini-3.5-flash-lite',
+    'gemini-3-flash-preview',
   ],
-  timeoutMs = 45000
+  timeoutMs = 22000
 ): Promise<any> {
   // Cap to at most 3 distinct healthy models so 1 prompt never snowballs into 10+ quota hits
   const modelsToTry = fallbackChain
@@ -312,14 +313,101 @@ const STAGE2_MOTION_SCHEMA = {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        required: ['segmentId', 'mode', 'label', 'bgColor', 'html', 'css'],
+        required: [
+          'segmentId',
+          'mode',
+          'label',
+          'bgStyle',
+          'bgColor',
+          'accentColor',
+          'secondaryAccent',
+          'entrance',
+          'headline',
+          'headlineStyle',
+          'photoLayout',
+          'vectors',
+        ],
         properties: {
           segmentId: { type: 'STRING' },
           mode: { type: 'STRING', enum: ['fullscreen', 'split_pip', 'overlay'] },
           label: { type: 'STRING' },
+          bgStyle: {
+            type: 'STRING',
+            enum: ['solid', 'editorial_grid', 'radial_glow', 'gradient_mesh'],
+          },
           bgColor: { type: 'STRING' },
-          html: { type: 'STRING' },
-          css: { type: 'STRING' },
+          accentColor: { type: 'STRING' },
+          secondaryAccent: { type: 'STRING' },
+          entrance: {
+            type: 'STRING',
+            enum: ['pop_spring', 'slide_up', 'zoom_reveal', 'draw_in'],
+          },
+          headline: { type: 'STRING' },
+          headlineStyle: {
+            type: 'STRING',
+            enum: ['sans_bold', 'serif_italic', 'red_marker', 'pill_badge'],
+          },
+          subline: { type: 'STRING' },
+          kickerBadge: { type: 'STRING' },
+          photoLayout: {
+            type: 'STRING',
+            enum: ['floating_card', 'tilted_badge', 'framed_hero', 'none'],
+          },
+          vectors: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              required: ['kind', 'slot', 'anim'],
+              properties: {
+                kind: {
+                  type: 'STRING',
+                  enum: [
+                    'svg_path',
+                    'chart_bars',
+                    'trend_line',
+                    'progress_ring',
+                    'spark_star',
+                    'orbit_ring',
+                    'arrow_pointer',
+                    'checklist_pills',
+                  ],
+                },
+                slot: {
+                  type: 'STRING',
+                  enum: [
+                    'center_hero',
+                    'top_left_accent',
+                    'top_right_accent',
+                    'left_wing',
+                    'right_wing',
+                  ],
+                },
+                pathD: { type: 'STRING' },
+                fillColor: { type: 'STRING' },
+                strokeColor: { type: 'STRING' },
+                strokeWidth: { type: 'NUMBER' },
+                anim: {
+                  type: 'STRING',
+                  enum: ['draw_stroke', 'float_y', 'pulse_scale', 'spin_slow', 'grow_up', 'pop_in'],
+                },
+                delayMs: { type: 'INTEGER' },
+                ringPct: { type: 'NUMBER' },
+                centerLabel: { type: 'STRING' },
+                items: { type: 'ARRAY', items: { type: 'STRING' } },
+                bars: {
+                  type: 'ARRAY',
+                  items: {
+                    type: 'OBJECT',
+                    required: ['label', 'pct'],
+                    properties: {
+                      label: { type: 'STRING' },
+                      pct: { type: 'NUMBER' },
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       },
     },
@@ -489,21 +577,21 @@ ${worldStyleCatalog}`
   const highlightGuidance =
     style.highlightFrequency === 'none'
       ? `VISUAL SEGMENTS: Set ALL segments to type="a_roll" (NO "motion_highlight").`
-      : `DYNAMIC AI MOTION GRAPHICS + REAL BLENDED SUBJECT IMAGES:
-- Choose **${style.highlightFrequency === 'high' ? '4 to 6' : '3 to 5'}** key moments (1.5s to 2.5s each — NEVER brief <1.3s flashes) across the timeline for type="motion_highlight".
-- Prefer "motionMode": "split_pip" when Look 1 / split_pip_bottom is active (keeps speaker visible at bottom), or mix 1-2 bold "fullscreen" reveals cleanly.
-- Write vivid motion-graphics art direction in "motionBrief" (charts, kinetic typography, glowing badges, animated SVG icons, photo callout frames).
-- STRICT ZERO FAKE METRIC RULE: ONLY include a number in "metricValue" when actually spoken in that clip (NEVER invent fake "10X" or "100%").
-- CONTEXTUAL PHOTO RULE ("imageQuery" & optional "secondaryImageQuery"):
-  * Fill "imageQuery" (3-5 English words) with specific concrete visual subjects matching WHAT the speaker means in context so the motion card can blend a real photo WITH animated SVG/CSS motion graphics (e.g. "green plant seedling sunlight", "developer macbook dark desk", "startup analytics chart screen").
-  * For dual contrasts / before vs after concepts, optionally fill "secondaryImageQuery" too.
-  * Leave "imageQuery": "" ONLY when purely abstract/icon motion graphics work better than a photo.`;
+      : `DYNAMIC AI MOTION GRAPHICS + EXACT SINGLE SUBJECT PHOTOS (NO TEMPLATES, NO DUAL IMAGES):
+- Choose **${style.highlightFrequency === 'high' ? '4 to 6' : '3 to 5'}** high-impact beats (1.5s to 2.5s each — NEVER brief <1.3s flashes) across the timeline for type="motion_highlight".
+- Respect the chosen Look framing (${style.layoutMode === 'fullscreen_aroll' ? 'prefer "overlay" or punchy "fullscreen" breaks with strong A-roll zoom focus' : 'prefer "split_pip" keeping speaker at bottom, plus 1-2 dramatic "fullscreen" reveals'}).
+- Write topic-specific art direction in "motionBrief" (bespoke icon illustrations, rising graphs, animated markers, checkmarks, glowing callouts tailored to THAT sentence).
+- STRICT ZERO FAKE METRIC RULE: ONLY populate "metricValue" when a number is genuinely spoken aloud in that sentence (NEVER invent fake "10X" or "100%").
+- SINGLE ACCURATE PHOTO RULE ("imageQuery"):
+  * Leave "secondaryImageQuery": "" (NO dual photos!).
+  * Fill "imageQuery" (2-4 clean English visual nouns) ONLY when a concrete real-world object, product, setting, or visual scene clearly upgrades that beat (e.g. "oneplus smartphone", "laptop workspace", "espresso cup", "green seedling").
+  * Leave "imageQuery": "" on abstract, motivational, emotional, or spiritual sentences — custom animated AI vector illustrations look much sharper than generic stock photos!`;
 
   const typographyGuidance = cloned
     ? `STRICT 1:1 CLONE WORD STYLES: Use strictly [${allowedList.join(', ')}].`
-    : `RICH MIXED TYPOGRAPHY & SUBTLE TRANSITIONS:
+    : `RICH MIXED TYPOGRAPHY & CINEMATIC TRANSITIONS:
 - Across every 10-16 words, AT LEAST 7 to 12 words MUST use varied expressive styles across "bold", "serif_italic", "script", "highlight_box", "lime_sticker", "pink_glow", "underline", "circle_sketch", "gradient_text", "mono_badge", "marker_highlight", "shadow_3d". (Avoid overusing hollow "outline_stroke" on outdoor bright videos.)
-- Transitions: Use "none" on normal A-roll cuts! Pick ONLY a subtle "light_sweep" or "whip_zoom" on at most 1 to 2 major topic-shift "motion_highlight" beats — NEVER flash or blink on every cut.`;
+- Transitions: Use "none" on normal dialogue cuts! Place a crisp "${style.preferredTransition || 'light_sweep'}" / "whip_zoom" / "accent_wipe" ONLY on 1 to 3 key "motion_highlight" entries spaced at least 4.0s apart — NEVER flash on every cut.`;
 
   return `You are an elite Reels Editorial Director, Story-First Editor, Motion-Graphics Art Director, and Sound Designer.
 Preserve natural storytelling, emotional & cinematic breathing pauses — ONLY remove actual awkward stutters ("uhh/umm/err"), accidental false-starts, or dead gaps longer than 1.2s. If the raw recording already flows well, keep its natural cadence intact!
@@ -529,7 +617,7 @@ RAW CLEANING & SEGMENT RULES:
 2. "segments" MUST cover EVERY word index from 0 to ${words.length - 1} contiguously.
 3. "wordStyles" MUST have length ${words.length}.
 4. ${typographyGuidance}
-5. Alternate subtle A-roll zoomFrom/zoomTo (1.0 -> ${style.zoomIntensity.toFixed(2)}, ${style.zoomIntensity.toFixed(2)} -> 1.01) & panXFrom/panXTo (-8 to 8).`;
+5. Alternate smooth dynamic camera punch-ins & pull-backs on A-roll segments: zoomFrom=1.00 -> zoomTo=${Math.max(1.06, style.zoomIntensity).toFixed(2)}, next cut zoomFrom=${Math.max(1.06, style.zoomIntensity).toFixed(2)} -> zoomTo=1.00, with subtle panXFrom/panXTo (-12 to +12).`;
 }
 
 function enforceReferenceAllowedWordStyles(
@@ -1097,8 +1185,8 @@ export function buildContiguousTimelineFromWords(
 }
 
 /**
- * Generates bespoke AI animated SVG + CSS @keyframes motion graphics (blended seamlessly with
- * fetched single/dual subject photos using __PHOTO_k__ placeholders so base64 payloads never bloat prompts).
+ * Generates bespoke cross-device AI Motion Graphics blueprints (`AiMotionScene` rendered identically
+ * via native Canvas 2D on Remotion + mobile/desktop browsers) blended with 1 strict Vision-verified photo.
  */
 export async function generateRuntimeMotionScenesCore(
   apiKey: string,
@@ -1111,23 +1199,20 @@ export async function generateRuntimeMotionScenesCore(
   const motionSegs = segments.filter((s) => s.type === 'motion_highlight');
   if (motionSegs.length === 0) return;
 
+  // Fetch ONLY single concrete visual subjects explicitly requested by Stage 1B Director or Inspector
   const photoJobs: BatchPhotoQueryItem[] = [];
   for (let i = 0; i < Math.min(motionSegs.length, 6); i++) {
     const seg = motionSegs[i];
     const rm = seg.runtimeMotion;
     if (rm?.imageUrl) continue;
-    const primaryQ = (imageQueries.get(seg.id) || rm?.mediaQuery || '').trim();
-    const spokenContext = seg.words.map((w) => w.text).join(' ').trim();
-    const query =
-      primaryQ || (spokenContext.length >= 6 ? spokenContext.split(/\s+/).slice(0, 5).join(' ') : '');
-    if (!query) continue;
+    const explicitQ = (imageQueries.get(seg.id) || rm?.mediaQuery || '').trim();
+    if (!explicitQ) continue;
 
+    const spokenContext = seg.words.map((w) => w.text).join(' ').trim();
     photoJobs.push({
       key: seg.id,
-      query,
-      spokenContext: spokenContext || rm?.headline || rm?.label || query,
-      wantDual: Boolean(rm?.secondaryMediaQuery),
-      secondaryQuery: rm?.secondaryMediaQuery,
+      query: explicitQ,
+      spokenContext: spokenContext || rm?.headline || rm?.label || explicitQ,
     });
   }
 
@@ -1136,15 +1221,10 @@ export async function generateRuntimeMotionScenesCore(
         await Promise.all(
           photoJobs.map(async (job) => {
             const p = await photoResolver(job.query).catch(() => null);
-            const s =
-              job.wantDual && job.secondaryQuery
-                ? await photoResolver(job.secondaryQuery).catch(() => null)
-                : null;
             return [
               job.key,
               {
                 primary: p ? { dataUrl: p.url, query: p.query, mimeType: 'image/jpeg' } : null,
-                secondary: s ? { dataUrl: s.url, query: s.query, mimeType: 'image/jpeg' } : null,
               },
             ] as const;
           })
@@ -1152,31 +1232,13 @@ export async function generateRuntimeMotionScenesCore(
       )
     : await fetchBatchPhotosWithVision(photoJobs);
 
-  const placeholderToUrl = new Map<string, string>();
-  const segIdxToPrimaryToken = new Map<number, string>();
-  const segIdxToSecondaryToken = new Map<number, string>();
-  const segIdxToPrimaryUrl = new Map<number, string>();
-  const segIdxToSecondaryUrl = new Map<number, string>();
-
-  const sceneRequests = motionSegs.slice(0, 6).map((seg, idx) => {
+  const resolvedPhotoUrls = new Map<string, string>();
+  const sceneRequests = motionSegs.slice(0, 6).map((seg) => {
     const rm = seg.runtimeMotion;
     const fetched = batchPhotos.get(seg.id);
     const primaryUrl = rm?.imageUrl || fetched?.primary?.dataUrl || null;
-    const secondaryUrl = rm?.secondaryImageUrl || fetched?.secondary?.dataUrl || null;
-
-    let photoPlaceholder: string | null = null;
-    let secondaryPhotoPlaceholder: string | null = null;
     if (primaryUrl) {
-      photoPlaceholder = `__PHOTO_${idx}__`;
-      placeholderToUrl.set(photoPlaceholder, primaryUrl);
-      segIdxToPrimaryToken.set(idx, photoPlaceholder);
-      segIdxToPrimaryUrl.set(idx, primaryUrl);
-    }
-    if (secondaryUrl) {
-      secondaryPhotoPlaceholder = `__PHOTO_${idx}_B__`;
-      placeholderToUrl.set(secondaryPhotoPlaceholder, secondaryUrl);
-      segIdxToSecondaryToken.set(idx, secondaryPhotoPlaceholder);
-      segIdxToSecondaryUrl.set(idx, secondaryUrl);
+      resolvedPhotoUrls.set(seg.id, primaryUrl);
     }
 
     const spokenText = seg.words.map((w) => w.text).join(' ').trim();
@@ -1193,44 +1255,44 @@ export async function generateRuntimeMotionScenesCore(
       brief:
         briefs.get(seg.id) ||
         rm?.label ||
-        'Animated editorial vector motion illustration with optional subject photo',
-      photoPlaceholder,
-      secondaryPhotoPlaceholder,
+        'Bespoke animated editorial motion graphic tailored to spoken insight',
+      hasVerifiedPhoto: Boolean(primaryUrl),
       photoSubject: fetched?.primary?.query || rm?.mediaQuery || null,
     };
   });
 
   if (apiKey) {
-    const motionModel = process.env.GEMINI_MOTION_MODEL || 'gemini-4-hydrogen';
+    const motionModel = process.env.GEMINI_MOTION_MODEL || 'gemini-3-flash-preview';
     const cardPalette = style.cardBgColor || '#17143A';
     const isLightPalette = /^#(?:F|E|D)[0-9A-F]{5}$/i.test(cardPalette.trim());
+    const isRedMarkerStyle =
+      style.id === 'sample_3_grid_redbox' || (style.primaryAccent || '').toUpperCase() === '#D90429';
 
     try {
-      const prompt = `You are an elite Apple Keynote / Kurzgesagt / Linear Motion Graphics & Vector Illustration Director.
-Design crisp, studio-quality animated HTML + CSS @keyframes + inline SVG motion graphics scenes for these ${sceneRequests.length} vertical (1080x1920) Reel beats.
+      const prompt = `You are an elite Apple Keynote / Ali Abdaal / Linear / Kurzgesagt Motion Graphics Art Director.
+Design custom, bespoke animated Canvas/SVG vector motion graphics scenes for these ${sceneRequests.length} vertical (1080x1920) Reel beats.
+CRITICAL: NEVER use boring canned identical layouts — craft custom SVG vector drawings ("svg_path" with clean "pathD" in 0..100 box), growth charts, animated rings, arrows, & kinetic typography matched to EACH sentence's meaning!
 
-PALETTE & FONTS:
-- Card Background: ${cardPalette} (${isLightPalette ? 'warm editorial light card; use dark #17143A typography & borders' : 'deep studio card; use crisp #FFFFFF typography & glowing accents'})
+EDITING LOOK PALETTE:
+- Style Look: ${style.presetName || 'Editorial'}
+- Recommended Card Bg: ${cardPalette} (${isLightPalette ? 'editorial light backdrop; pair with dark #17143A strokes & high contrast' : 'deep studio backdrop; pair with crisp #FFFFFF typography & glowing accents'})
 - Primary Accent: ${style.primaryAccent || '#5546FF'}
-- Secondary Neon Accent: ${style.secondaryAccent || '#BFFF0A'} (also #FF7BCA, #7FE3FF)
-- Fonts: 'Syne', 'Montserrat', 'Playfair Display', 'Space Grotesk', 'JetBrains Mono', 'Inter'
+- Secondary Accent: ${style.secondaryAccent || '#BFFF0A'}
+${isRedMarkerStyle ? '- Look 3 Signature: Prefer bgStyle="editorial_grid" and headlineStyle="red_marker" (#D90429 bold highlight box) on punch statements!' : ''}
 
-SCENES TO ILLUSTRATE (ALL IN ONE RESPONSE):
+SCENES TO DESIGN (ALL IN ONE RESPONSE):
 ${JSON.stringify(sceneRequests)}
 
-RULES:
-1. BLENDING PHOTOS WITH MOTION GRAPHICS:
-   - When \`photoPlaceholder\` is non-null (e.g. "__PHOTO_0__"): MUST include \`<img class="hero-img" src="__PHOTO_0__" alt="" />\` (EXACT token!) inside a stylish animated frame/card combined with animated inline <svg> accents (orbiting rings, arrow pointers, highlight sparks, bars) and kinetic label badge!
-   - If \`secondaryPhotoPlaceholder\` is also non-null (e.g. "__PHOTO_0_B__"), showcase BOTH images in an animated split/comparison motion card with dynamic badges!
-2. PURE VECTOR MOTION GRAPHICS WHEN NO PHOTO:
-   - When \`photoPlaceholder\` is null, craft a crisp compact inline \`<svg width="480" height="285" viewBox="0 0 480 285">\` (8-12 clean shapes/charts/gradients/paths) + kinetic headline card.
-3. ZERO FAKE METRICS: NEVER invent fake "10X" or "100%" numbers. Only show a number if \`spokenMetric\` is non-null!
-4. Keep each scene's html + css self-contained and clean (< 1700 chars per scene). Valid HTML elements only, zero <script>, zero @import, zero external https:// URLs.
-5. CSS @KEYFRAMES: Use \`transform-box: fill-box; transform-origin: center;\`. Every beat MUST include smooth CSS entrance + continuous subtle @keyframes motion.
-6. LAYOUT:
-   - "split_pip": artwork fits cleanly inside upper 52% of 1080x1920.
-   - "fullscreen": keep hero visual & callouts balanced cleanly in upper 66% so bottom captions remain crisp.
-   - "overlay": compact floating top badge.`;
+DESIGN RULES PER SCENE:
+1. Custom SVG Illustrations ("kind": "svg_path"):
+   - Write crisp, unmistakable custom vector "pathD" strings inside a 0..100 x 0..100 viewBox (e.g. lightning bolt, rocket, sprout/leaf, heart, clock, shield, flame, brain wave, globe, trophy, mountain, star/diamond) tailored to THAT beat's topic!
+   - Use "anim": "draw_stroke" or "float_y" or "pulse_scale".
+2. Visual Elements Mix (1 to 3 distinct slots in "vectors[]", NEVER putting two main heroes in the same slot):
+   - Use "slot": "center_hero" for wide centerpiece visuals ("svg_path", "chart_bars", "trend_line", "progress_ring", or "checklist_pills") when "hasVerifiedPhoto": false. Corner/wing accents ("top_left_accent", "top_right_accent", "left_wing", "right_wing") should use compact icons ("spark_star", "orbit_ring", "arrow_pointer", or "svg_path")!
+   - When "hasVerifiedPhoto": true: set "photoLayout" to "floating_card" or "tilted_badge", and use ONLY accent slots ("top_left_accent", "top_right_accent", "left_wing", "right_wing") for 1-2 surrounding decorative vector accents ("spark_star", "arrow_pointer", "svg_path") so the center photo stays sharp!
+   - Never assign two items to the same "slot". Keep "delayMs" staggered cleanly (60, 180, 300).
+3. STRICT ZERO FAKE NUMBERS: NEVER invent fake "10X" or "100%" or arbitrary % metrics! Only put a number in "kickerBadge" or "centerLabel" if "spokenMetric" is non-null.
+4. Vary "bgStyle" ("editorial_grid", "radial_glow", "gradient_mesh", "solid") & "headlineStyle" tastefully matching the chosen Look.`;
 
       const json = await callGeminiWithRetry(
         apiKey,
@@ -1238,69 +1300,99 @@ RULES:
         {
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
-            temperature: 0.45,
+            temperature: 0.5,
             maxOutputTokens: 8192,
             responseMimeType: 'application/json',
             responseSchema: STAGE2_MOTION_SCHEMA,
             thinkingConfig: { thinkingLevel: 'low' },
           },
         },
-        [motionModel, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
-        45000
+        [motionModel, 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'],
+        18000
       );
 
       const txt = json?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (txt) {
         const parsed = parseGeminiJson(txt);
         if (Array.isArray(parsed.scenes)) {
-          for (let sIdx = 0; sIdx < parsed.scenes.length; sIdx++) {
-            const sc = parsed.scenes[sIdx];
-            const targetIdx = motionSegs.findIndex((m) => m.id === sc.segmentId);
-            const target = targetIdx >= 0 ? motionSegs[targetIdx] : undefined;
-            if (target && sc.html && sc.css) {
-              let finalHtml = String(sc.html);
-              let finalCss = String(sc.css);
+          for (const sc of parsed.scenes) {
+            const target = motionSegs.find((m) => m.id === sc.segmentId);
+            if (!target || !sc.headline) continue;
 
-              for (const [token, realUrl] of placeholderToUrl.entries()) {
-                if (finalHtml.includes(token)) {
-                  finalHtml = finalHtml.split(token).join(realUrl);
-                }
-              }
+            const verifiedPhotoUrl = resolvedPhotoUrls.get(target.id);
+            const usedSlots = new Set<string>();
+            const defaultSlotOrder = verifiedPhotoUrl
+              ? ['top_right_accent', 'top_left_accent', 'right_wing', 'left_wing']
+              : ['center_hero', 'top_right_accent', 'top_left_accent', 'right_wing'];
+            const safeVectors = Array.isArray(sc.vectors)
+              ? sc.vectors.slice(0, 4).map((v: any, vIdx: number) => {
+                  let chosenSlot: string = v?.slot || defaultSlotOrder[vIdx % defaultSlotOrder.length];
+                  if (verifiedPhotoUrl && chosenSlot === 'center_hero') {
+                    chosenSlot = 'top_right_accent';
+                  }
+                  if (usedSlots.has(chosenSlot)) {
+                    chosenSlot =
+                      defaultSlotOrder.find((s) => !usedSlots.has(s)) || defaultSlotOrder[vIdx % defaultSlotOrder.length];
+                  }
+                  usedSlots.add(chosenSlot);
+                  return {
+                    kind: v?.kind || 'spark_star',
+                    slot: chosenSlot,
+                    pathD: typeof v?.pathD === 'string' ? v.pathD : undefined,
+                    fillColor: typeof v?.fillColor === 'string' ? v.fillColor : undefined,
+                    strokeColor: typeof v?.strokeColor === 'string' ? v.strokeColor : undefined,
+                    strokeWidth: typeof v?.strokeWidth === 'number' ? v.strokeWidth : undefined,
+                    anim: v?.anim || 'pop_in',
+                    delayMs: typeof v?.delayMs === 'number' ? v.delayMs : 60 + vIdx * 120,
+                    ringPct: typeof v?.ringPct === 'number' ? v.ringPct : undefined,
+                    centerLabel: typeof v?.centerLabel === 'string' ? v.centerLabel : undefined,
+                    items: Array.isArray(v?.items) ? v.items.slice(0, 3) : undefined,
+                    bars: Array.isArray(v?.bars) ? v.bars.slice(0, 4) : undefined,
+                  };
+                })
+              : [];
 
-              const primaryUrl = segIdxToPrimaryUrl.get(targetIdx);
-              const secondaryUrl = segIdxToSecondaryUrl.get(targetIdx);
-              if (primaryUrl && !finalHtml.includes(primaryUrl)) {
-                finalHtml = `<div style="display:flex;flex-direction:column;align-items:center;gap:18px;"><img class="hero-img" src="${primaryUrl}" alt="" style="width:480px;height:320px;object-fit:cover;border-radius:28px;border:4px solid ${style.secondaryAccent || '#BFFF0A'};" />${finalHtml}</div>`;
-              }
-              if (secondaryUrl && !finalHtml.includes(secondaryUrl)) {
-                finalHtml = `<div style="display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap;">${finalHtml}<img class="hero-img" src="${secondaryUrl}" alt="" style="width:320px;height:240px;object-fit:cover;border-radius:24px;border:4px solid ${style.primaryAccent || '#5546FF'};" /></div>`;
-              }
+            const aiScene: AiMotionScene = {
+              bgStyle: sc.bgStyle || (isRedMarkerStyle ? 'editorial_grid' : 'radial_glow'),
+              bgColor: sc.bgColor || cardPalette,
+              accentColor: sc.accentColor || style.primaryAccent || '#5546FF',
+              secondaryAccent: sc.secondaryAccent || style.secondaryAccent || '#BFFF0A',
+              entrance: sc.entrance || 'pop_spring',
+              headline: String(sc.headline).trim().slice(0, 44),
+              headlineStyle:
+                sc.headlineStyle || (isRedMarkerStyle ? 'red_marker' : 'sans_bold'),
+              subline: typeof sc.subline === 'string' ? sc.subline.trim().slice(0, 56) : undefined,
+              kickerBadge:
+                typeof sc.kickerBadge === 'string' && sc.kickerBadge.trim()
+                  ? sc.kickerBadge.trim().slice(0, 22)
+                  : undefined,
+              photoLayout: verifiedPhotoUrl
+                ? sc.photoLayout && sc.photoLayout !== 'none'
+                  ? sc.photoLayout
+                  : 'floating_card'
+                : 'none',
+              vectors: safeVectors,
+            };
 
-              if (!/@keyframes\s+/i.test(finalCss)) {
-                finalCss += `\n@keyframes cgPop{0%{opacity:0;transform:scale(0.9) translateY(18px)}100%{opacity:1;transform:scale(1) translateY(0)}}\n@keyframes cgFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}\nsvg,.hero-img{transform-box:fill-box;transform-origin:center;animation:cgPop 0.5s ease-out both, cgFloat 3s 0.5s ease-in-out infinite}`;
-              }
-
-              target.runtimeMotion = {
-                mode: ['fullscreen', 'split_pip', 'overlay'].includes(sc.mode)
-                  ? sc.mode
-                  : target.runtimeMotion?.mode || 'split_pip',
-                label: sc.label || target.runtimeMotion?.label || 'Highlight',
-                headline: target.runtimeMotion?.headline || sc.label || 'Highlight',
-                mediaQuery: target.runtimeMotion?.mediaQuery,
-                secondaryMediaQuery: target.runtimeMotion?.secondaryMediaQuery,
-                imageUrl: primaryUrl || target.runtimeMotion?.imageUrl,
-                secondaryImageUrl: secondaryUrl || target.runtimeMotion?.secondaryImageUrl,
-                bgColor: sc.bgColor || cardPalette,
-                html: finalHtml,
-                css: finalCss,
-              };
-            }
+            target.runtimeMotion = {
+              mode: ['fullscreen', 'split_pip', 'overlay'].includes(sc.mode)
+                ? sc.mode
+                : target.runtimeMotion?.mode || 'split_pip',
+              label: sc.label || aiScene.headline,
+              headline: aiScene.headline,
+              subline: aiScene.subline,
+              metricValue: target.runtimeMotion?.metricValue,
+              mediaQuery: target.runtimeMotion?.mediaQuery,
+              imageUrl: verifiedPhotoUrl || target.runtimeMotion?.imageUrl,
+              bgColor: aiScene.bgColor,
+              aiScene,
+            };
           }
         }
       }
     } catch (err) {
       console.warn(
-        'Stage 2 AI motion graphics fell back cleanly to styled vector/photo engine:',
+        'Stage 2 AI motion graphics fell back cleanly to local vector/photo engine:',
         err instanceof Error ? err.message : err
       );
     }
@@ -1308,10 +1400,8 @@ RULES:
 
   for (let i = 0; i < motionSegs.length; i++) {
     const seg = motionSegs[i];
-    if (!seg.runtimeMotion?.html || !seg.runtimeMotion?.css) {
-      const fetched = batchPhotos.get(seg.id);
-      const primaryUrl = seg.runtimeMotion?.imageUrl || fetched?.primary?.dataUrl || null;
-      const secondaryUrl = seg.runtimeMotion?.secondaryImageUrl || fetched?.secondary?.dataUrl || null;
+    if (!seg.runtimeMotion?.aiScene) {
+      const primaryUrl = resolvedPhotoUrls.get(seg.id) || seg.runtimeMotion?.imageUrl || null;
       const spokenFull = seg.words.map((w) => w.text).join(' ');
       seg.runtimeMotion = buildStyledVectorFallback({
         label:
@@ -1326,7 +1416,6 @@ RULES:
         style,
         variantSeed: i,
         photoDataUrl: primaryUrl,
-        secondaryPhotoDataUrl: secondaryUrl,
         metricValue: seg.runtimeMotion?.metricValue || extractSpokenMetricToken(spokenFull),
       });
     }
@@ -1346,7 +1435,7 @@ export async function generateCaptionsTimelineFromAudio(
   sfxQueries: Record<string, string>;
 }> {
   const apiKey = process.env.GEMINI_API_KEY;
-  const stage1Model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const stage1Model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is missing in server environment variables');
   }

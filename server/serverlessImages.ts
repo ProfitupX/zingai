@@ -8,13 +8,10 @@ export interface BatchPhotoQueryItem {
   key: string;
   query: string;
   spokenContext: string;
-  wantDual?: boolean;
-  secondaryQuery?: string;
 }
 
 export interface BatchPhotoResult {
   primary?: InlinePhotoAsset | null;
-  secondary?: InlinePhotoAsset | null;
 }
 
 interface ImageCandidate {
@@ -25,7 +22,7 @@ interface ImageCandidate {
 }
 
 const HTTP_HEADERS = {
-  'User-Agent': 'ZingAIStudio/1.0 (+https://zingaiedit.vercel.app; hello@zingai.app)',
+  'User-Agent': 'ZingAIStudio/1.0 (+https://zingaiedit.vercel.app; contact@zingai.app)',
   Accept: 'application/json, */*',
 };
 
@@ -73,8 +70,8 @@ async function fetchJsonSafe(
 
 async function downloadImageBuffer(
   url: string,
-  minBytes = 3000,
-  maxBytes = 320 * 1024
+  minBytes = 3500,
+  maxBytes = 350 * 1024
 ): Promise<{ base64: string; mimeType: string } | null> {
   try {
     const res = await fetch(url, {
@@ -144,7 +141,7 @@ function scoreImageCandidate(
     }
   }
   if (tokens.length > 0 && hits === 0) {
-    score -= 14;
+    score -= 18;
   }
   return score;
 }
@@ -153,25 +150,30 @@ async function gatherImageCandidates(query: string, maxFetch = 4): Promise<Image
   const cleanQ = query.trim().replace(/\s+/g, ' ');
   if (!cleanQ) return [];
 
-  const badUrlRe = /(\.(svg|gif)(\?|$)|coat_of_arms|location_map|flag_of|_signature\.|sprite|favicon)/i;
+  const badUrlRe =
+    /(\.(svg|gif|tif|tiff|pdf)(\?|$)|coat_of_arms|location_map|flag_of|_signature\.|sprite|favicon|map_of|chart_diagram|mapillary)/i;
   const raw: ImageCandidate[] = [];
 
   const pushCand = (url: unknown, title: unknown, sourceRank: number) => {
     if (typeof url !== 'string' || !url.startsWith('http') || badUrlRe.test(url)) return;
     const t = typeof title === 'string' ? title : '';
+    const isCameraJunkName = /^(img|dsc|pxl|vid)[_-]?\d+/i.test(t.trim());
     raw.push({
       url,
       title: t,
       sourceRank,
-      score: scoreImageCandidate(cleanQ, t, url, sourceRank),
+      score: scoreImageCandidate(cleanQ, t, url, sourceRank) - (isCameraJunkName ? 35 : 0),
     });
   };
 
   const gKey = process.env.GOOGLE_SEARCH_API_KEY;
   const gCx = process.env.GOOGLE_SEARCH_CX;
-  const tokens = extractTokens(cleanQ).slice(0, 4);
+  const tokens = extractTokens(cleanQ).slice(0, 3);
+  const shortWikimediaQ = tokens.slice(0, 2).join(' ');
+  const looksLikeSpecificEntity =
+    tokens.length <= 3 && (/\d/.test(cleanQ) || /^[A-Z]/.test(cleanQ));
 
-  const [gData, wpData, wcData, ovData, flData, pData, pxData] = await Promise.all([
+  const [gData, wcData, wcShortData, flData, pData, pxData, wpData] = await Promise.all([
     gKey && gCx
       ? fetchJsonSafe(
           `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(gKey)}&cx=${encodeURIComponent(gCx)}&q=${encodeURIComponent(cleanQ)}&searchType=image&num=6&imgSize=medium&safe=active`,
@@ -179,38 +181,45 @@ async function gatherImageCandidates(query: string, maxFetch = 4): Promise<Image
           5000
         )
       : Promise.resolve(null),
+    // Wikimedia Commons clean photo search (NO broken filetype:bitmap operator!)
     fetchJsonSafe(
-      `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQ)}&gsrlimit=4&prop=pageimages&piprop=thumbnail&pithumbsize=540&format=json`,
-      {},
-      4500
-    ),
-    fetchJsonSafe(
-      `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(`${cleanQ} filetype:bitmap`)}&gsrlimit=4&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=540&format=json`,
-      {},
-      4500
-    ),
-    fetchJsonSafe(
-      `https://api.openverse.org/v1/images/?q=${encodeURIComponent(cleanQ)}&page_size=6&mature=false`,
+      `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(cleanQ)}&gsrlimit=6&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=640&format=json`,
       {},
       5000
     ),
+    shortWikimediaQ && shortWikimediaQ !== cleanQ.toLowerCase()
+      ? fetchJsonSafe(
+          `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(shortWikimediaQ)}&gsrlimit=5&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=640&format=json`,
+          {},
+          5000
+        )
+      : Promise.resolve(null),
+    // Flickr strict ALL-tag match avoids unrelated random lifestyle/landscape noise
     tokens.length > 0
       ? fetchJsonSafe(
-          `https://www.flickr.com/services/feeds/photos_public.gne?format=json&nojsoncallback=1&tags=${encodeURIComponent(tokens.join(','))}`,
+          `https://www.flickr.com/services/feeds/photos_public.gne?format=json&nojsoncallback=1&tagmode=all&tags=${encodeURIComponent(tokens.join(','))}`,
           {},
-          4500
+          5000
         )
       : Promise.resolve(null),
     process.env.PEXELS_API_KEY
       ? fetchJsonSafe(
-          `https://api.pexels.com/v1/search?query=${encodeURIComponent(cleanQ)}&per_page=4&orientation=portrait`,
+          `https://api.pexels.com/v1/search?query=${encodeURIComponent(cleanQ)}&per_page=5&orientation=portrait`,
           { Authorization: process.env.PEXELS_API_KEY },
           4500
         )
       : Promise.resolve(null),
     process.env.PIXABAY_API_KEY
       ? fetchJsonSafe(
-          `https://pixabay.com/api/?key=${encodeURIComponent(process.env.PIXABAY_API_KEY)}&q=${encodeURIComponent(cleanQ)}&image_type=photo&per_page=4&safesearch=true`,
+          `https://pixabay.com/api/?key=${encodeURIComponent(process.env.PIXABAY_API_KEY)}&q=${encodeURIComponent(cleanQ)}&image_type=photo&per_page=5&safesearch=true`,
+          {},
+          4500
+        )
+      : Promise.resolve(null),
+    // Use Wikipedia ONLY for concise named entities/brands/devices (avoids weird lifestyle matches)
+    looksLikeSpecificEntity
+      ? fetchJsonSafe(
+          `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQ)}&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=540&format=json`,
           {},
           4500
         )
@@ -222,45 +231,39 @@ async function gatherImageCandidates(query: string, maxFetch = 4): Promise<Image
       pushCand(item?.link, `${item?.title || ''} ${item?.snippet || ''}`, 5.5);
     }
   }
-  if (wpData?.query?.pages) {
-    for (const page of Object.values(wpData.query.pages) as any[]) {
-      const w = Number(page?.thumbnail?.width || 0);
-      if (w === 0 || w >= 280) {
-        pushCand(page?.thumbnail?.source, page?.title || '', 4.2);
-      }
-    }
-  }
-  if (wcData?.query?.pages) {
-    for (const page of Object.values(wcData.query.pages) as any[]) {
-      const info = Array.isArray(page?.imageinfo) ? page.imageinfo[0] : null;
-      const mime = String(info?.mime || '').toLowerCase();
-      if (mime.includes('jpeg') || mime.includes('png') || mime.includes('webp')) {
-        pushCand(info?.thumburl || info?.url, page?.title || '', 4.0);
-      }
-    }
-  }
   if (Array.isArray(pData?.photos)) {
     for (const ph of pData.photos) {
-      pushCand(ph?.src?.large || ph?.src?.medium, ph?.alt || cleanQ, 3.8);
+      pushCand(ph?.src?.large || ph?.src?.medium, ph?.alt || cleanQ, 4.8);
     }
   }
   if (Array.isArray(pxData?.hits)) {
     for (const hit of pxData.hits) {
-      pushCand(hit?.webformatURL || hit?.largeImageURL, hit?.tags || cleanQ, 3.6);
+      pushCand(hit?.webformatURL || hit?.largeImageURL, hit?.tags || cleanQ, 4.6);
     }
   }
-  if (Array.isArray(ovData?.results)) {
-    for (const item of ovData.results) {
-      const w = Number(item?.width || 0);
-      const tags = Array.isArray(item?.tags) ? item.tags.map((t: any) => t?.name || '').join(' ') : '';
-      if (w === 0 || w >= 350) {
-        pushCand(item?.thumbnail || item?.url, `${item?.title || ''} ${tags}`, 3.2);
+  for (const wcRes of [wcData, wcShortData]) {
+    if (wcRes?.query?.pages) {
+      for (const page of Object.values(wcRes.query.pages) as any[]) {
+        const info = Array.isArray(page?.imageinfo) ? page.imageinfo[0] : null;
+        const mime = String(info?.mime || '').toLowerCase();
+        if (mime.includes('jpeg') || mime.includes('png') || mime.includes('webp')) {
+          pushCand(info?.thumburl || info?.url, page?.title || '', 4.1);
+        }
       }
     }
   }
   if (Array.isArray(flData?.items)) {
     for (const item of flData.items.slice(0, 6)) {
-      pushCand(item?.media?.m, `${item?.title || ''} ${item?.tags || ''}`, 2.6);
+      const mUrl = typeof item?.media?.m === 'string' ? item.media.m.replace('_m.', '_z.') : item?.media?.m;
+      pushCand(mUrl, `${item?.title || ''} ${item?.tags || ''}`, 2.4);
+    }
+  }
+  if (wpData?.query?.pages) {
+    for (const page of Object.values(wpData.query.pages) as any[]) {
+      const w = Number(page?.thumbnail?.width || 0);
+      if (w === 0 || w >= 280) {
+        pushCand(page?.thumbnail?.source, page?.title || '', 3.2);
+      }
     }
   }
 
@@ -276,24 +279,21 @@ async function gatherImageCandidates(query: string, maxFetch = 4): Promise<Image
 }
 
 /**
- * Single batched Gemini Vision relevance filter across all visual beats at once (only 1 API call total!).
- * Rejects irrelevant stock junk (wrong products, graves, blurry logos) and picks crisp content-matched photos.
+ * Single batched Gemini Vision relevance gate across visual beats.
+ * STRICT POLICY: If no candidate thumbnail genuinely depicts the exact spoken subject, returns -1
+ * so pure animated AI vector motion graphics shine instead of off-topic photos.
  */
 async function judgeBatchPhotosWithGeminiVision(
   slots: Array<{
     key: string;
     query: string;
     spokenContext: string;
-    wantDual: boolean;
     candidates: Array<{ base64: string; title: string; mimeType: string }>;
   }>
-): Promise<Map<string, { primaryIdx: number; secondaryIdx: number }>> {
-  const result = new Map<string, { primaryIdx: number; secondaryIdx: number }>();
+): Promise<Map<string, number>> {
+  const result = new Map<string, number>();
   for (const s of slots) {
-    result.set(s.key, {
-      primaryIdx: s.candidates.length > 0 ? 0 : -1,
-      secondaryIdx: s.wantDual && s.candidates.length > 1 ? 1 : -1,
-    });
+    result.set(s.key, -1);
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -302,20 +302,19 @@ async function judgeBatchPhotosWithGeminiVision(
   const parts: any[] = [];
   for (const s of slots) {
     parts.push({
-      text: `=== SLOT "${s.key}" | Topic: "${s.query}" | Spoken context: "${s.spokenContext}" | Need dual image: ${s.wantDual} ===`,
+      text: `=== SLOT "${s.key}" | Subject Wanted: "${s.query}" | Spoken context: "${s.spokenContext}" ===`,
     });
     s.candidates.forEach((c, idx) => {
-      parts.push({ text: `[${s.key} #${idx}] title="${c.title.slice(0, 60)}"` });
+      parts.push({ text: `[${s.key} #${idx}] title="${c.title.slice(0, 64)}"` });
       parts.push({ inlineData: { mimeType: c.mimeType, data: c.base64 } });
     });
   }
 
   parts.push({
-    text: `Strict Content-Matched Visual Judge:
-For EACH slot above, inspect its candidate thumbnails [0..N-1] and match them against WHAT the speaker actually means in "Spoken context":
-1. Pick "primaryIdx" (0..N-1): the sharpest, cleanest, non-watermarked photo that genuinely fits that exact spoken topic (e.g. if growing a business/money -> upward chart/office growth; if plant -> green sprout; if OnePlus -> actual OnePlus phone).
-2. If NONE of a slot's candidates fit the spoken context well, return primaryIdx: -1 (do NOT allow awkward unrelated images!).
-3. If "Need dual image" is true and >=2 candidates fit cleanly, also pick a DIFFERENT "secondaryIdx" (else -1).`,
+    text: `Editorial Visual Relevance Judge:
+For EACH slot above, inspect candidate photos [0..N-1] and pick "primaryIdx" (0..N-1):
+1. Return the index (0..N-1) of the cleanest photo that clearly represents the requested subject or spoken context (e.g., actual product/phone hardware, workspace/laptop for coding, real sprout for growth, coffee cup for morning routine).
+2. Return -1 ONLY if every candidate is clearly off-topic, broken, or unusable random junk.`,
   });
 
   const schema = {
@@ -326,24 +325,23 @@ For EACH slot above, inspect its candidate thumbnails [0..N-1] and match them ag
         type: 'ARRAY',
         items: {
           type: 'OBJECT',
-          required: ['key', 'primaryIdx', 'secondaryIdx'],
+          required: ['key', 'primaryIdx'],
           properties: {
             key: { type: 'STRING' },
             primaryIdx: { type: 'INTEGER' },
-            secondaryIdx: { type: 'INTEGER' },
           },
         },
       },
     },
   };
 
-  for (const model of ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite']) {
+  for (const model of ['gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite']) {
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: 'POST',
-          signal: AbortSignal.timeout(14000),
+          signal: AbortSignal.timeout(9000),
           headers: { 'Content-Type': 'application/json', 'X-goog-api-key': apiKey },
           body: JSON.stringify({
             contents: [{ parts }],
@@ -365,13 +363,10 @@ For EACH slot above, inspect its candidate thumbnails [0..N-1] and match them ag
           const slot = slots.find((s) => s.key === d.key);
           if (!slot) continue;
           const pIdx = Number(d.primaryIdx);
-          const sIdx = Number(d.secondaryIdx);
-          result.set(slot.key, {
-            primaryIdx:
-              Number.isInteger(pIdx) && pIdx >= -1 && pIdx < slot.candidates.length ? pIdx : -1,
-            secondaryIdx:
-              Number.isInteger(sIdx) && sIdx >= -1 && sIdx < slot.candidates.length ? sIdx : -1,
-          });
+          result.set(
+            slot.key,
+            Number.isInteger(pIdx) && pIdx >= 0 && pIdx < slot.candidates.length ? pIdx : -1
+          );
         }
         return result;
       }
@@ -384,8 +379,8 @@ For EACH slot above, inspect its candidate thumbnails [0..N-1] and match them ag
 }
 
 /**
- * Fetches rich, content-accurate Google/Wiki/Openverse/Flickr photos across ALL visual beats at once
- * using just 1 batched Gemini Vision verification call. Supports both primary & secondary dual images!
+ * Fetches & Gemini-Vision-verifies ONE exact high-relevance subject photo per beat (single batched call).
+ * Strictly returns null when no candidate cleanly depicts the subject so AI draws pure animated vector motion instead.
  */
 export async function fetchBatchPhotosWithVision(
   items: BatchPhotoQueryItem[]
@@ -395,31 +390,17 @@ export async function fetchBatchPhotosWithVision(
 
   const gathered = await Promise.all(
     items.map(async (item) => {
-      const [cands1, cands2] = await Promise.all([
-        gatherImageCandidates(item.query, item.wantDual ? 4 : 3),
-        item.wantDual && item.secondaryQuery
-          ? gatherImageCandidates(item.secondaryQuery, 3)
-          : Promise.resolve([]),
-      ]);
-
-      const combinedRaw = [...cands1];
-      for (const c2 of cands2) {
-        if (!combinedRaw.some((x) => x.url === c2.url)) combinedRaw.push(c2);
-      }
-
-      const downloaded: Array<{ base64: string; title: string; mimeType: string; url: string }> =
-        [];
-      const dlTarget = item.wantDual ? 4 : 3;
+      const cands = await gatherImageCandidates(item.query, 4);
+      const downloaded: Array<{ base64: string; title: string; mimeType: string }> = [];
       const dlResults = await Promise.all(
-        combinedRaw.slice(0, dlTarget + 1).map(async (cand) => {
+        cands.slice(0, 4).map(async (cand) => {
           const buf = await downloadImageBuffer(cand.url);
-          return buf ? { ...buf, title: cand.title, url: cand.url } : null;
+          return buf ? { ...buf, title: cand.title } : null;
         })
       );
       for (const r of dlResults) {
-        if (r && downloaded.length < dlTarget) downloaded.push(r);
+        if (r && downloaded.length < 3) downloaded.push(r);
       }
-
       return { item, downloaded };
     })
   );
@@ -428,47 +409,22 @@ export async function fetchBatchPhotosWithVision(
     .filter((g) => g.downloaded.length > 0)
     .map((g) => ({
       key: g.item.key,
-      query: g.item.secondaryQuery ? `${g.item.query} vs ${g.item.secondaryQuery}` : g.item.query,
+      query: g.item.query,
       spokenContext: g.item.spokenContext,
-      wantDual: Boolean(g.item.wantDual),
-      candidates: g.downloaded.map((d) => ({
-        base64: d.base64,
-        title: d.title,
-        mimeType: d.mimeType,
-      })),
-      downloaded: g.downloaded,
+      candidates: g.downloaded,
     }));
 
-  const decisions = await judgeBatchPhotosWithGeminiVision(
-    nonEmptySlots.map(({ downloaded: _dl, ...rest }) => rest)
-  );
+  const decisions = await judgeBatchPhotosWithGeminiVision(nonEmptySlots);
 
   for (const slot of nonEmptySlots) {
-    const dec = decisions.get(slot.key);
-    const pIdx = dec ? dec.primaryIdx : 0;
-    const sIdx = dec ? dec.secondaryIdx : -1;
-
-    const pCand = pIdx >= 0 ? slot.downloaded[pIdx] : null;
-    const sCand =
-      sIdx >= 0 && sIdx !== pIdx
-        ? slot.downloaded[sIdx]
-        : slot.wantDual && slot.downloaded.length > 1 && pIdx >= 0
-          ? slot.downloaded.find((_x, idx) => idx !== pIdx) || null
-          : null;
-
+    const pIdx = decisions.get(slot.key) ?? -1;
+    const picked = pIdx >= 0 ? slot.candidates[pIdx] : null;
     out.set(slot.key, {
-      primary: pCand
+      primary: picked
         ? {
-            dataUrl: `data:${pCand.mimeType};base64,${pCand.base64}`,
+            dataUrl: `data:${picked.mimeType};base64,${picked.base64}`,
             query: slot.query,
-            mimeType: pCand.mimeType,
-          }
-        : null,
-      secondary: sCand
-        ? {
-            dataUrl: `data:${sCand.mimeType};base64,${sCand.base64}`,
-            query: slot.query,
-            mimeType: sCand.mimeType,
+            mimeType: picked.mimeType,
           }
         : null,
     });
@@ -486,15 +442,13 @@ export async function fetchMotionGraphicPhotoInline(
       key: 'single',
       query,
       spokenContext: options.spokenContext || query,
-      wantDual: false,
     },
   ]);
   return map.get('single')?.primary || null;
 }
 
 /**
- * Searches real open/stock HD B-Roll MP4 clips (Pexels Videos, Pixabay Videos)
- * wrapped with CORS-safe /api/media-proxy so mobile & desktop canvas export never taints.
+ * Optional HD Stock B-Roll helper kept for legacy backwards compatibility.
  */
 export async function fetchBrollVideoUrl(query: string): Promise<string | null> {
   const cleanQ = query.trim().replace(/\s+/g, ' ');
@@ -516,24 +470,6 @@ export async function fetchBrollVideoUrl(query: string): Promise<string | null> 
           ) || files.find((f) => f.file_type === 'video/mp4');
         if (picked?.link && typeof picked.link === 'string') {
           return `/api/media-proxy?url=${encodeURIComponent(picked.link)}`;
-        }
-      }
-    }
-  }
-
-  const pixabayKey = process.env.PIXABAY_API_KEY;
-  if (pixabayKey) {
-    const pxData = await fetchJsonSafe(
-      `https://pixabay.com/api/videos/?key=${encodeURIComponent(pixabayKey)}&q=${encodeURIComponent(cleanQ)}&per_page=4&safesearch=true`,
-      {},
-      5500
-    );
-    if (Array.isArray(pxData?.hits) && pxData.hits.length > 0) {
-      for (const hit of pxData.hits) {
-        const vidUrl =
-          hit?.videos?.small?.url || hit?.videos?.medium?.url || hit?.videos?.tiny?.url;
-        if (typeof vidUrl === 'string' && vidUrl.startsWith('http')) {
-          return `/api/media-proxy?url=${encodeURIComponent(vidUrl)}`;
         }
       }
     }

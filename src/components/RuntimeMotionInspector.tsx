@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Code2, Loader2, Sparkles } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Loader2, Sparkles, Trash2, Upload } from 'lucide-react';
 import { apiUrl, parseApiJson } from '../lib/apiClient';
 import { buildStyledVectorFallback } from '../lib/motionFallback';
 import { DEFAULT_STYLE_DNA, RuntimeMotionCode, StyleDNA, TimelineSegment } from '../types/timeline';
@@ -16,6 +16,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
   onChange,
 }) => {
   const defaultBrief =
+    segment.runtimeMotion?.headline ||
     segment.runtimeMotion?.label ||
     segment.words.slice(0, 4).map((w) => w.text).join(' ') ||
     'Animated motion illustration';
@@ -24,16 +25,18 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
   const [imageQuery, setImageQuery] = useState(segment.runtimeMotion?.mediaQuery || '');
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
+  const uploadImgRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setAiBrief(
-      segment.runtimeMotion?.label ||
+      segment.runtimeMotion?.headline ||
+        segment.runtimeMotion?.label ||
         segment.words.slice(0, 4).map((w) => w.text).join(' ') ||
         'Animated motion illustration'
     );
     setImageQuery(segment.runtimeMotion?.mediaQuery || '');
     setGenError(null);
-  }, [segment.id, segment.runtimeMotion?.label]);
+  }, [segment.id, segment.runtimeMotion?.headline, segment.runtimeMotion?.label]);
 
   const motion: RuntimeMotionCode =
     segment.runtimeMotion ||
@@ -45,10 +48,19 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
     });
 
   const updateMotion = (patch: Partial<RuntimeMotionCode>) => {
+    const nextMotion: RuntimeMotionCode = { ...motion, ...patch };
+    if (nextMotion.aiScene) {
+      nextMotion.aiScene = {
+        ...nextMotion.aiScene,
+        bgColor: nextMotion.bgColor || nextMotion.aiScene.bgColor,
+        headline: nextMotion.headline || nextMotion.label || nextMotion.aiScene.headline,
+        subline: nextMotion.subline,
+      };
+    }
     onChange({
       ...segment,
       type: 'motion_highlight',
-      runtimeMotion: { ...motion, ...patch },
+      runtimeMotion: nextMotion,
     });
   };
 
@@ -84,6 +96,25 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
     } finally {
       setGenerating(false);
     }
+  };
+
+  const handleCustomPhotoUpload = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setGenError('Please choose an image file (JPG, PNG, WebP).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        updateMotion({
+          imageUrl: reader.result,
+          aiScene: motion.aiScene
+            ? { ...motion.aiScene, photoLayout: 'floating_card' }
+            : undefined,
+        });
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -130,10 +161,10 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-[#5546FF]">
             <Sparkles className="h-3 w-3" />
-            AI Motion Graphics + Photo
+            AI Motion Graphics + Subject Photo
           </span>
           <span className="rounded-full bg-[#BFFF0A] border border-[#17143A] px-2 py-0.5 text-[9px] font-black text-[#17143A]">
-            Motion FX
+            AI Custom
           </span>
         </div>
 
@@ -141,7 +172,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
           type="text"
           value={imageQuery}
           onChange={(e) => setImageQuery(e.target.value)}
-          placeholder="Optional photo inside motion (e.g. startup laptop, sunset)"
+          placeholder="Optional photo keyword (e.g. macbook desk, coffee cup)"
           className="w-full rounded-xl border border-[#17143A]/15 bg-white/90 px-2.5 py-1.5 text-[11px] text-[#17143A] focus:border-[#5546FF] focus:outline-none"
         />
 
@@ -150,7 +181,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
             type="text"
             value={aiBrief}
             onChange={(e) => setAiBrief(e.target.value)}
-            placeholder="Describe motion graphic (e.g. rising growth graph, shield)"
+            placeholder="Describe motion graphic (e.g. rising growth chart, rocket)"
             className="flex-1 rounded-xl border border-[#17143A]/20 bg-white px-2.5 py-1.5 text-xs text-[#17143A] focus:border-[#5546FF] focus:outline-none"
           />
           <button
@@ -163,68 +194,87 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
             ) : (
               <Sparkles className="h-3 w-3" />
             )}
-            Generate
+            Regenerate
           </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <input
+            ref={uploadImgRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.[0]) handleCustomPhotoUpload(e.target.files[0]);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => uploadImgRef.current?.click()}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#17143A]/20 bg-white px-2.5 py-1 text-[10px] font-bold text-[#17143A] hover:bg-[#BFFF0A] cursor-pointer"
+          >
+            <Upload className="h-3 w-3" />
+            {motion.imageUrl ? 'Swap Photo' : 'Attach Photo'}
+          </button>
+          {motion.imageUrl && (
+            <button
+              type="button"
+              onClick={() =>
+                updateMotion({
+                  imageUrl: undefined,
+                  aiScene: motion.aiScene
+                    ? { ...motion.aiScene, photoLayout: 'none' }
+                    : undefined,
+                })
+              }
+              className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FF5A3C] hover:underline cursor-pointer"
+            >
+              <Trash2 className="h-3 w-3" />
+              Remove Photo
+            </button>
+          )}
         </div>
 
         {genError && <p className="text-[10px] font-bold text-[#FF5A3C]">{genError}</p>}
       </form>
 
-      {/* Scene Metadata + Direct Runtime HTML/SVG/CSS Editing */}
-      <div className="grid grid-cols-3 gap-2">
-        <div className="col-span-2">
+      {/* Clean Headline, Subline & Palette Controls */}
+      <div className="space-y-2 rounded-2xl border border-[#17143A]/15 bg-white p-3">
+        <div className="grid grid-cols-3 gap-2">
+          <div className="col-span-2">
+            <label className="block text-[10px] font-semibold text-[#6B645C] mb-1">
+              Motion Headline
+            </label>
+            <input
+              type="text"
+              value={motion.headline || motion.label || ''}
+              onChange={(e) => updateMotion({ headline: e.target.value, label: e.target.value })}
+              className="w-full rounded-xl border border-[#D5C9BC] bg-[#FAF6F0] px-2.5 py-1.5 text-xs font-bold text-[#121114]"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-[#6B645C] mb-1">
+              Canvas Bg
+            </label>
+            <input
+              type="color"
+              value={motion.bgColor || '#17143A'}
+              onChange={(e) => updateMotion({ bgColor: e.target.value })}
+              className="h-8 w-full cursor-pointer rounded-xl border border-[#D5C9BC] bg-white p-0.5"
+            />
+          </div>
+        </div>
+
+        <div>
           <label className="block text-[10px] font-semibold text-[#6B645C] mb-1">
-            Scene Label
+            Subline (Optional)
           </label>
           <input
             type="text"
-            value={motion.label || ''}
-            onChange={(e) => updateMotion({ label: e.target.value })}
-            className="w-full rounded-xl border border-[#D5C9BC] bg-[#FAF6F0] px-2.5 py-1.5 text-xs font-bold text-[#121114]"
-          />
-        </div>
-        <div>
-          <label className="block text-[10px] font-semibold text-[#6B645C] mb-1">
-            Canvas Bg
-          </label>
-          <input
-            type="color"
-            value={motion.bgColor || '#17143A'}
-            onChange={(e) => updateMotion({ bgColor: e.target.value })}
-            className="h-8 w-full cursor-pointer rounded-xl border border-[#D5C9BC] bg-white p-0.5"
-          />
-        </div>
-      </div>
-
-      <div className="space-y-2 rounded-2xl border border-[#17143A]/15 bg-white p-3">
-        <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#17143A]">
-          <Code2 className="h-3.5 w-3.5 text-[#5546FF]" />
-          HTML + Inline SVG &amp; CSS Motion
-        </div>
-
-        <div>
-          <label className="block text-[10px] font-semibold text-[#6B645C] mb-1">
-            HTML + Inline SVG Illustration
-          </label>
-          <textarea
-            rows={5}
-            value={motion.html || ''}
-            onChange={(e) => updateMotion({ html: e.target.value })}
-            spellCheck={false}
-            className="w-full rounded-xl border border-[#17143A]/20 bg-[#17143A] p-2.5 font-mono text-[10px] leading-relaxed text-[#BFFF0A] focus:border-[#5546FF] focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[10px] font-semibold text-[#6B645C] mb-1">
-            CSS + @keyframes (Frame-Synced)
-          </label>
-          <textarea
-            rows={4}
-            value={motion.css || ''}
-            onChange={(e) => updateMotion({ css: e.target.value })}
-            spellCheck={false}
-            className="w-full rounded-xl border border-[#17143A]/20 bg-[#17143A] p-2.5 font-mono text-[10px] leading-relaxed text-[#7FE3FF] focus:border-[#5546FF] focus:outline-none"
+            value={motion.subline || ''}
+            onChange={(e) => updateMotion({ subline: e.target.value })}
+            placeholder="Optional supporting line"
+            className="w-full rounded-xl border border-[#D5C9BC] bg-[#FAF6F0] px-2.5 py-1.5 text-xs text-[#121114]"
           />
         </div>
       </div>

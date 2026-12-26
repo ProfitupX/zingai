@@ -52,6 +52,32 @@ export function interpolateClamp(
   return outMin + t * (outMax - outMin);
 }
 
+/**
+ * Shared eased camera zoom & pan curve used identically by Remotion AND mobile/desktop MP4 exports
+ * so punch-ins and pull-backs glide organically instead of stiff linear drift.
+ */
+export function computeSegmentCameraTransform(
+  localFrame: number,
+  totalFrames: number,
+  zoomFrom = 1.0,
+  zoomTo = 1.07,
+  panFrom = 0,
+  panTo = 0,
+  isSplitPip = false
+): { scale: number; panX: number; panY: number } {
+  const t = Math.max(0, Math.min(1, localFrame / Math.max(1, totalFrames)));
+  const eased = 1 - Math.pow(1 - t, 3);
+  if (isSplitPip) {
+    const pipScale = 1.0 + eased * 0.045;
+    const pipPanX = (panFrom + eased * (panTo - panFrom)) * 0.35;
+    return { scale: pipScale, panX: pipPanX, panY: -eased * 4 };
+  }
+  const scale = zoomFrom + eased * (zoomTo - zoomFrom);
+  const panX = panFrom + eased * (panTo - panFrom);
+  const panY = Math.sin(t * Math.PI) * -4;
+  return { scale, panX, panY };
+}
+
 export function groupIntoPhrases(words: CaptionWord[], wordsPerBeat = 3): WordPhrase[] {
   const maxWords = Math.max(1, Math.min(3, Math.round(wordsPerBeat)));
   const maxChars = maxWords === 1 ? 12 : maxWords === 2 ? 15 : 18;
@@ -881,22 +907,19 @@ export function drawCanvasTransition(params: {
   }
 
   if (type === 'whip_zoom') {
-    if (localFrame <= 7) {
-      const alpha =
-        localFrame <= 3
-          ? interpolateClamp(localFrame, [0, 3], [0.24, 0.1])
-          : interpolateClamp(localFrame, [3, 7], [0.1, 0]);
-      const scale = interpolateClamp(localFrame, [0, 7], [0.85, 1.35]);
+    if (localFrame <= 8) {
+      const t = Math.max(0, Math.min(1, localFrame / 8));
+      const eased = 1 - Math.pow(1 - t, 3);
+      const alpha = (1 - eased) * 0.34;
+      const sweepX = -0.35 + eased * 1.45;
       ctx.globalAlpha = alpha;
-      ctx.translate(width / 2, height / 2);
-      ctx.scale(scale, scale);
-      const r = Math.max(width, height);
-      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-      g.addColorStop(0, 'rgba(255,255,255,0.55)');
-      g.addColorStop(0.55, 'rgba(244,244,244,0.16)');
+      const g = ctx.createLinearGradient(width * (sweepX - 0.35), 0, width * (sweepX + 0.35), height);
+      g.addColorStop(0, 'transparent');
+      g.addColorStop(0.45, 'rgba(255,255,255,0.72)');
+      g.addColorStop(0.55, `${accentColor}AA`);
       g.addColorStop(1, 'transparent');
       ctx.fillStyle = g;
-      ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.fillRect(0, 0, width, height);
     }
     ctx.restore();
     return;

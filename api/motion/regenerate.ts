@@ -42,8 +42,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         badgeText: segment.runtimeMotion?.badgeText,
         mediaQuery: nextImageQuery,
         imageUrl: typeof imageQuery === 'string' ? undefined : segment.runtimeMotion?.imageUrl,
-        secondaryImageUrl:
-          typeof imageQuery === 'string' ? undefined : segment.runtimeMotion?.secondaryImageUrl,
+        secondaryImageUrl: undefined,
+        aiScene: undefined,
         html: '',
         css: '',
       },

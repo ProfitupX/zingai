@@ -345,8 +345,8 @@ app.post('/api/motion/regenerate', async (req, res) => {
         badgeText: segment.runtimeMotion?.badgeText,
         mediaQuery: nextImageQuery,
         imageUrl: typeof imageQuery === 'string' ? undefined : segment.runtimeMotion?.imageUrl,
-        secondaryImageUrl:
-          typeof imageQuery === 'string' ? undefined : segment.runtimeMotion?.secondaryImageUrl,
+        secondaryImageUrl: undefined,
+        aiScene: undefined,
         html: '',
         css: '',
       },

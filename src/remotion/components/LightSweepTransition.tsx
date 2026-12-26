@@ -125,25 +125,29 @@ export const LightSweepTransition: React.FC<LightSweepTransitionProps> = ({
   }
 
   if (type === 'whip_zoom') {
-    if (frame > 7) return null;
-    const opacity = interpolate(frame, [0, 3, 7], [0.24, 0.1, 0], {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-    });
-    const ringScale = interpolate(frame, [0, 7], [0.85, 1.35], {
-      extrapolateRight: 'clamp',
-    });
+    if (frame > 8) return null;
+    const t = Math.max(0, Math.min(1, frame / 8));
+    const eased = 1 - Math.pow(1 - t, 3);
+    const alpha = (1 - eased) * 0.34;
+    const sweepX = -35 + eased * 145;
     return (
       <AbsoluteFill
         style={{
-          background:
-            'radial-gradient(circle, rgba(255,255,255,0.55) 0%, rgba(244,244,244,0.16) 55%, transparent 100%)',
-          opacity,
-          transform: `scale(${ringScale})`,
           pointerEvents: 'none',
+          overflow: 'hidden',
+          opacity: alpha,
           zIndex: 40,
         }}
-      />
+      >
+        <div
+          style={{
+            position: 'absolute',
+            inset: '-25%',
+            background: `linear-gradient(125deg, transparent 22%, rgba(255,255,255,0.72) 48%, ${accentColor}AA 56%, transparent 78%)`,
+            transform: `translateX(${sweepX}%)`,
+          }}
+        />
+      </AbsoluteFill>
     );
   }
 

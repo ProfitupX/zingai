@@ -125,9 +125,9 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
         </div>
 
         <h3 className="font-varen-display text-lg uppercase leading-none">
-          PICK YOUR{' '}
+          CHOOSE YOUR{' '}
           <span className="font-editorial-serif italic font-bold lowercase text-[#FF7BCA]">
-            output
+            editing
           </span>{' '}
           STYLE LOOK
         </h3>

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { WorldwideEditingPreset } from '../types/editingStyles';
-import { CaptionWord, DEFAULT_STYLE_DNA, StyleDNA, VisualTemplateId } from '../types/timeline';
+import { CaptionWord, DEFAULT_STYLE_DNA, RuntimeMotionCode, StyleDNA } from '../types/timeline';
+import { drawAiMotionSceneToCanvas } from '../lib/aiMotionRenderer';
 import { drawCanvasCaptions } from '../lib/canvasCaptionRenderer';
-import { drawVisualTemplateToCanvas } from '../lib/visualTemplateEngine';
+import { buildStyledVectorFallback } from '../lib/motionFallback';
 
 interface SampleOutputStyleCardProps {
   preset: WorldwideEditingPreset;
@@ -13,23 +14,19 @@ interface SampleOutputStyleCardProps {
 const PREVIEW_SAMPLE_DATA: Record<
   string,
   {
-    templateId: VisualTemplateId;
     mode: 'split_pip' | 'fullscreen';
     headline: string;
     subline: string;
-    badge: string;
-    metric?: string;
     words: CaptionWord[];
     swatchA: string;
     swatchB: string;
+    seed: number;
   }
 > = {
   sample_1_cream_split: {
-    templateId: 'progress_checklist',
     mode: 'split_pip',
-    headline: 'Your Hook Clarity',
-    subline: 'Tight flow, clean visual pacing',
-    badge: 'SPLIT PIP',
+    headline: 'Hook Clarity',
+    subline: 'AI vector motion + warm split PiP',
     words: [
       { id: 'w1', text: 'Simple', startSec: 0, endSec: 0.7, style: 'bold' },
       { id: 'w2', text: 'story', startSec: 0.7, endSec: 1.4, style: 'highlight_box' },
@@ -37,27 +34,49 @@ const PREVIEW_SAMPLE_DATA: Record<
     ],
     swatchA: '#EFECE6',
     swatchB: '#E55B3C',
+    seed: 0,
   },
   sample_2_minimal_talk: {
-    templateId: 'minimal_typographic_cut',
     mode: 'fullscreen',
     headline: 'Pure Focus.',
-    subline: 'AI kinetic visuals + subtle zoom',
-    badge: 'CLEAN TALK',
+    subline: 'Dynamic zoom + clean visual accent',
     words: [
       { id: 'w1', text: 'Your', startSec: 0, endSec: 0.7, style: 'regular' },
       { id: 'w2', text: 'voice', startSec: 0.7, endSec: 1.4, style: 'serif_italic' },
       { id: 'w3', text: 'stands out', startSec: 1.4, endSec: 2.2, style: 'bold' },
     ],
-    swatchA: '#1F1B3A',
+    swatchA: '#17143A',
     swatchB: '#7FE3FF',
+    seed: 1,
+  },
+  sample_3_grid_redbox: {
+    mode: 'split_pip',
+    headline: 'KEY INSIGHT',
+    subline: 'Paper grid + bold red marker cuts',
+    words: [
+      { id: 'w1', text: 'Make', startSec: 0, endSec: 0.7, style: 'serif_italic' },
+      { id: 'w2', text: 'every', startSec: 0.7, endSec: 1.4, style: 'bold' },
+      { id: 'w3', text: 'cut', startSec: 1.4, endSec: 2.2, style: 'highlight_box' },
+    ],
+    swatchA: '#F3F2EE',
+    swatchB: '#D90429',
+    seed: 2,
+  },
+  sample_4_neon_editorial: {
+    mode: 'split_pip',
+    headline: 'VIRAL PULSE',
+    subline: 'Neon vector glow + punch zoom',
+    words: [
+      { id: 'w1', text: 'Next', startSec: 0, endSec: 0.7, style: 'regular' },
+      { id: 'w2', text: 'level', startSec: 0.7, endSec: 1.4, style: 'lime_sticker' },
+      { id: 'w3', text: 'motion', startSec: 1.4, endSec: 2.2, style: 'bold' },
+    ],
+    swatchA: '#110E28',
+    swatchB: '#BFFF0A',
+    seed: 0,
   },
 };
 
-/**
- * Generates an inline procedural gradient portrait backdrop so cards preview honest
- * Split-PiP / Fullscreen ZingAI output layouts directly via Canvas without misleading 3rd-party videos.
- */
 function buildMiniSpeakerStageCanvas(bgA: string, bgB: string): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = 270;
@@ -70,14 +89,12 @@ function buildMiniSpeakerStageCanvas(bgA: string, bgB: string): HTMLCanvasElemen
     g.fillStyle = grad;
     g.fillRect(0, 0, 270, 480);
 
-    // Warm studio rim circle
     const aura = g.createRadialGradient(135, 310, 12, 135, 310, 140);
     aura.addColorStop(0, `${bgB}55`);
     aura.addColorStop(1, 'transparent');
     g.fillStyle = aura;
     g.fillRect(0, 0, 270, 480);
 
-    // Subtle creator silhouette indicating speaker PiP position
     g.fillStyle = 'rgba(255,255,255,0.16)';
     g.beginPath();
     g.arc(135, 295, 34, 0, Math.PI * 2);
@@ -105,37 +122,35 @@ export const SampleOutputStyleCard: React.FC<SampleOutputStyleCardProps> = ({
     const cfg = PREVIEW_SAMPLE_DATA[preset.id] || PREVIEW_SAMPLE_DATA.sample_1_cream_split;
     const style: StyleDNA = { ...DEFAULT_STYLE_DNA, ...preset.stylePatch, id: preset.id };
     const backdropCanvas = buildMiniSpeakerStageCanvas(cfg.swatchA, cfg.swatchB);
+    const previewMotion: RuntimeMotionCode = buildStyledVectorFallback({
+      label: cfg.headline,
+      spokenText: cfg.subline,
+      mode: cfg.mode,
+      style,
+      variantSeed: cfg.seed,
+    });
+
     let animId = 0;
-    let startTs = performance.now();
+    const startTs = performance.now();
 
     const drawLoop = (now: number) => {
       const elapsed = ((now - startTs) / 1000) % 2.4;
-      const progress = elapsed / 2.4;
       const w = canvas.width;
       const h = canvas.height;
-
       ctx.clearRect(0, 0, w, h);
 
-      drawVisualTemplateToCanvas({
+      if (cfg.mode === 'fullscreen') {
+        ctx.drawImage(backdropCanvas, 0, 0, w, h);
+      }
+
+      drawAiMotionSceneToCanvas({
         ctx,
         width: w,
         height: h,
-        progress,
+        progress: elapsed / 2.4,
         durationSec: 2.4,
-        motion: {
-          mode: cfg.mode,
-          label: cfg.headline,
-          bgColor: style.cardBgColor || cfg.swatchA,
-          templateId: cfg.templateId,
-          headline: cfg.headline,
-          subline: cfg.subline,
-          badgeText: cfg.badge,
-          metricValue: cfg.metric,
-        },
+        motion: { ...previewMotion, mode: cfg.mode === 'fullscreen' ? 'overlay' : 'split_pip' },
         style,
-        primaryMedia: cfg.mode === 'fullscreen' ? backdropCanvas : null,
-        primaryMediaW: 270,
-        primaryMediaH: 480,
       });
 
       if (cfg.mode === 'split_pip') {
@@ -169,7 +184,7 @@ export const SampleOutputStyleCard: React.FC<SampleOutputStyleCardProps> = ({
         fps: 30,
         style,
         splitPip: cfg.mode === 'split_pip',
-        fullscreenMotion: cfg.mode === 'fullscreen' && cfg.templateId !== 'minimal_typographic_cut',
+        fullscreenMotion: false,
         fullscreenBgColor: style.cardBgColor,
       });
 
@@ -207,7 +222,7 @@ export const SampleOutputStyleCard: React.FC<SampleOutputStyleCardProps> = ({
           </span>
         )}
         <div className="absolute bottom-1.5 left-2 right-2 text-[10px] font-extrabold text-white leading-tight truncate">
-          {preset.name.replace(/^Sample \d+ • /, '')}
+          {preset.name}
         </div>
       </div>
     </button>

@@ -177,6 +177,7 @@ export async function analyzeVideoWithServerlessPipeline(
       segments: finalProject.segments.map((seg) => {
         if (
           seg.type === 'motion_highlight' &&
+          !seg.runtimeMotion?.aiScene &&
           (!seg.runtimeMotion?.html || !seg.runtimeMotion?.css)
         ) {
           const built = buildStyledVectorFallback({

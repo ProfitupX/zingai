@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { drawAiMotionSceneToCanvas } from '../../lib/aiMotionRenderer';
 import { apiUrl } from '../../lib/apiClient';
 import { drawVisualTemplateToCanvas } from '../../lib/visualTemplateEngine';
 import { DEFAULT_STYLE_DNA, RuntimeMotionCode, StyleDNA } from '../../types/timeline';
@@ -12,7 +13,19 @@ interface RuntimeMotionFrameProps {
   mediaBaseUrl?: string;
 }
 
-/** Strips unsafe scripts/handlers, blocks arbitrary remote hotlinks, and resolves local /media assets for Remotion */
+function resolveMediaAsset(url: string | undefined, mediaBaseUrl?: string): string | undefined {
+  if (!url) return undefined;
+  const val = url.trim();
+  if (!val) return undefined;
+  if (val.startsWith('data:') || val.startsWith('blob:') || /^https?:\/\//i.test(val)) {
+    return val;
+  }
+  if (mediaBaseUrl && val.startsWith('/')) {
+    return `${mediaBaseUrl}${val}`;
+  }
+  return apiUrl(val);
+}
+
 function sanitizeRuntimeHtml(html: string, mediaBaseUrl?: string): string {
   const safeTags = (html || '')
     .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
@@ -44,7 +57,6 @@ function sanitizeRuntimeCss(css: string, scopeClass: string): string {
     .replace(/@import[^;]*;/gi, '')
     .replace(/url\((['"]?)https?:\/\/[^)]*\)/gi, 'none');
 
-  // Replace global selectors so AI styles never leak out to the Studio editor UI
   const scoped = clean
     .replace(/\b:root\b/g, `.${scopeClass}`)
     .replace(/\bbody\b/g, `.${scopeClass}`)
@@ -59,37 +71,24 @@ function sanitizeRuntimeCss(css: string, scopeClass: string): string {
   `;
 }
 
-function resolveMediaAsset(url: string | undefined, mediaBaseUrl?: string): string | undefined {
-  if (!url) return undefined;
-  const val = url.trim();
-  if (!val) return undefined;
-  if (val.startsWith('data:') || val.startsWith('blob:') || /^https?:\/\//i.test(val)) {
-    return val;
-  }
-  if (mediaBaseUrl && val.startsWith('/')) {
-    return `${mediaBaseUrl}${val}`;
-  }
-  return apiUrl(val);
-}
-
-/**
- * Fallback renderer for legacy saved projects that stored templateId without HTML/CSS code.
- */
-const LegacyTemplateCanvasFallback: React.FC<{
-  motion: RuntimeMotionCode;
-  style: StyleDNA;
-  progress: number;
-  durationSec: number;
-  mediaBaseUrl?: string;
-}> = ({ motion, style, progress, durationSec, mediaBaseUrl }) => {
+export const RuntimeMotionFrame: React.FC<RuntimeMotionFrameProps> = ({
+  id,
+  motion,
+  style = DEFAULT_STYLE_DNA,
+  splitPip = false,
+  mediaBaseUrl,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const htmlContainerRef = useRef<HTMLDivElement>(null);
+
+  const hasLegacyHtmlOnly = Boolean(!motion.aiScene && motion.html && motion.html.trim());
   const primaryImageUrl = resolveMediaAsset(motion.imageUrl, mediaBaseUrl);
-  const secondaryImageUrl = resolveMediaAsset(motion.secondaryImageUrl, mediaBaseUrl);
   const [primaryImg, setPrimaryImg] = useState<HTMLImageElement | null>(null);
-  const [secondaryImg, setSecondaryImg] = useState<HTMLImageElement | null>(null);
 
   useEffect(() => {
-    if (!primaryImageUrl) {
+    if (!primaryImageUrl || hasLegacyHtmlOnly) {
       setPrimaryImg(null);
       return;
     }
@@ -106,114 +105,76 @@ const LegacyTemplateCanvasFallback: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [primaryImageUrl]);
+  }, [primaryImageUrl, hasLegacyHtmlOnly]);
 
-  useEffect(() => {
-    if (!secondaryImageUrl) {
-      setSecondaryImg(null);
-      return;
-    }
-    let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (!cancelled) setSecondaryImg(img);
-    };
-    img.onerror = () => {
-      if (!cancelled) setSecondaryImg(null);
-    };
-    img.src = secondaryImageUrl;
-    return () => {
-      cancelled = true;
-    };
-  }, [secondaryImageUrl]);
+  const progress = Math.min(1, frame / Math.max(1, durationInFrames - 1));
+  const durationSec = Math.max(0.4, durationInFrames / Math.max(1, fps));
 
   useLayoutEffect(() => {
+    if (hasLegacyHtmlOnly) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawVisualTemplateToCanvas({
-      ctx,
-      width: canvas.width,
-      height: canvas.height,
-      progress,
-      durationSec,
-      motion,
-      style,
-      primaryMedia: primaryImg,
-      primaryMediaW: primaryImg?.naturalWidth || 720,
-      primaryMediaH: primaryImg?.naturalHeight || 720,
-      secondaryMedia: secondaryImg,
-      secondaryMediaW: secondaryImg?.naturalWidth || 720,
-      secondaryMediaH: secondaryImg?.naturalHeight || 720,
-    });
-  }, [progress, durationSec, motion, style, primaryImg, secondaryImg]);
+    if (motion.aiScene || !motion.templateId) {
+      drawAiMotionSceneToCanvas({
+        ctx,
+        width: canvas.width,
+        height: canvas.height,
+        progress,
+        durationSec,
+        motion,
+        style,
+        primaryMedia: primaryImg,
+      });
+    } else {
+      drawVisualTemplateToCanvas({
+        ctx,
+        width: canvas.width,
+        height: canvas.height,
+        progress,
+        durationSec,
+        motion,
+        style,
+        primaryMedia: primaryImg,
+        primaryMediaW: primaryImg?.naturalWidth || 720,
+        primaryMediaH: primaryImg?.naturalHeight || 720,
+      });
+    }
+  }, [hasLegacyHtmlOnly, progress, durationSec, motion, style, primaryImg]);
 
-  return (
-    <canvas
-      ref={canvasRef}
-      width={1080}
-      height={1920}
-      style={{
-        position: 'absolute',
-        inset: 0,
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'none',
-      }}
-    />
-  );
-};
-
-export const RuntimeMotionFrame: React.FC<RuntimeMotionFrameProps> = ({
-  id,
-  motion,
-  style = DEFAULT_STYLE_DNA,
-  splitPip = false,
-  mediaBaseUrl,
-}) => {
-  const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  const hasCustomHtmlMotion = Boolean(motion.html && motion.html.trim());
   const scopeClass = useMemo(
     () => `rm-scope-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`,
     [id]
   );
-
   const safeHtml = useMemo(
-    () => sanitizeRuntimeHtml(motion.html || '', mediaBaseUrl),
-    [motion.html, mediaBaseUrl]
+    () => (hasLegacyHtmlOnly ? sanitizeRuntimeHtml(motion.html || '', mediaBaseUrl) : ''),
+    [hasLegacyHtmlOnly, motion.html, mediaBaseUrl]
   );
   const safeCss = useMemo(
-    () => sanitizeRuntimeCss(motion.css || '', scopeClass),
-    [motion.css, scopeClass]
+    () => (hasLegacyHtmlOnly ? sanitizeRuntimeCss(motion.css || '', scopeClass) : ''),
+    [hasLegacyHtmlOnly, motion.css, scopeClass]
   );
 
-  // Sync every CSS @keyframe animation deterministically to Remotion's exact frame
   useLayoutEffect(() => {
-    if (!hasCustomHtmlMotion) return;
-    const el = containerRef.current;
+    if (!hasLegacyHtmlOnly) return;
+    const el = htmlContainerRef.current;
     if (!el || typeof el.getAnimations !== 'function') return;
     const currentMs = (frame / fps) * 1000;
-    const anims = el.getAnimations({ subtree: true });
-    for (const anim of anims) {
+    for (const anim of el.getAnimations({ subtree: true })) {
       try {
         anim.pause();
         anim.currentTime = currentMs;
       } catch {
-        // Ignore non-scrubbable animations
+        // Ignore non-scrubbable
       }
     }
-  }, [hasCustomHtmlMotion, frame, fps, safeHtml, safeCss]);
+  }, [hasLegacyHtmlOnly, frame, fps, safeHtml, safeCss]);
 
-  const progress = Math.min(1, frame / Math.max(1, durationInFrames - 1));
-  const durationSec = Math.max(0.4, durationInFrames / Math.max(1, fps));
-  const subtleCam = interpolate(frame, [0, Math.max(30, durationInFrames)], [1.0, 1.035]);
   const isOverlay = motion.mode === 'overlay';
+  const subtleCam = interpolate(frame, [0, Math.max(30, durationInFrames)], [1.0, 1.035]);
 
   return (
     <AbsoluteFill
@@ -223,11 +184,11 @@ export const RuntimeMotionFrame: React.FC<RuntimeMotionFrameProps> = ({
         pointerEvents: 'none',
       }}
     >
-      {hasCustomHtmlMotion ? (
+      {hasLegacyHtmlOnly ? (
         <>
           <style>{safeCss}</style>
           <div
-            ref={containerRef}
+            ref={htmlContainerRef}
             className={scopeClass}
             style={
               {
@@ -242,20 +203,23 @@ export const RuntimeMotionFrame: React.FC<RuntimeMotionFrameProps> = ({
                 color: isOverlay ? '#FFFFFF' : '#121114',
                 fontFamily: "'Inter', sans-serif",
                 transform: isOverlay ? undefined : `scale(${subtleCam})`,
-                '--p': progress.toFixed(4),
-                '--t': (frame / fps).toFixed(4),
               } as React.CSSProperties
             }
             dangerouslySetInnerHTML={{ __html: safeHtml }}
           />
         </>
       ) : (
-        <LegacyTemplateCanvasFallback
-          motion={motion}
-          style={style}
-          progress={progress}
-          durationSec={durationSec}
-          mediaBaseUrl={mediaBaseUrl}
+        <canvas
+          ref={canvasRef}
+          width={1080}
+          height={1920}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            pointerEvents: 'none',
+          }}
         />
       )}
     </AbsoluteFill>

@@ -2,8 +2,10 @@ import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { ReelCompositionProps, buildContiguousMediaRuns } from '../remotion/ReelComposition';
 import { ReelProject, RuntimeMotionCode, TimelineSegment } from '../types/timeline';
 import { apiUrl, parseApiJson } from './apiClient';
+import { drawAiMotionSceneToCanvas } from './aiMotionRenderer';
 import { IS_OWNER_LOCAL_MODE } from './appMode';
 import {
+  computeSegmentCameraTransform,
   drawCanvasCaptions,
   drawCanvasTransition,
   interpolateClamp,
@@ -279,7 +281,7 @@ async function preloadBeatVisualAssets(
       ]);
 
       let htmlSnapshots: HTMLImageElement[] = [];
-      if (m.html && m.html.trim()) {
+      if (!m.aiScene && m.html && m.html.trim()) {
         const preparedHtml = await inlineLocalImagesInHtml(m.html);
         const segDur = Math.max(0.4, seg.endSec - seg.startSec);
         const sampleCount = isSmallMobile ? 10 : 16;
@@ -643,25 +645,39 @@ function renderCompositeFrame(params: {
 
   const drawNativeVisualTemplate = () => {
     if (!motion) return;
-    if (beatAssets?.htmlSnapshots && beatAssets.htmlSnapshots.length > 0 && motion.html?.trim()) {
-      const snapIdx = Math.min(
-        beatAssets.htmlSnapshots.length - 1,
-        Math.floor(segProgress * beatAssets.htmlSnapshots.length)
-      );
-      const snap = beatAssets.htmlSnapshots[snapIdx];
-      if (snap) {
-        if (motion.mode !== 'overlay') {
-          ctx.fillStyle = motion.bgColor || project.style.cardBgColor || '#17143A';
-          ctx.fillRect(0, 0, width, height);
+    if (motion.aiScene || !motion.templateId) {
+      if (!motion.aiScene && beatAssets?.htmlSnapshots && beatAssets.htmlSnapshots.length > 0 && motion.html?.trim()) {
+        const snapIdx = Math.min(
+          beatAssets.htmlSnapshots.length - 1,
+          Math.floor(segProgress * beatAssets.htmlSnapshots.length)
+        );
+        const snap = beatAssets.htmlSnapshots[snapIdx];
+        if (snap) {
+          if (motion.mode !== 'overlay') {
+            ctx.fillStyle = motion.bgColor || project.style.cardBgColor || '#17143A';
+            ctx.fillRect(0, 0, width, height);
+          }
+          const subtleScale = motion.mode === 'overlay' ? 1 : 1 + segProgress * 0.035;
+          ctx.save();
+          ctx.translate(width / 2, height / 2);
+          ctx.scale(subtleScale, subtleScale);
+          ctx.drawImage(snap, -width / 2, -height / 2, width, height);
+          ctx.restore();
+          return;
         }
-        const subtleScale = motion.mode === 'overlay' ? 1 : 1 + segProgress * 0.035;
-        ctx.save();
-        ctx.translate(width / 2, height / 2);
-        ctx.scale(subtleScale, subtleScale);
-        ctx.drawImage(snap, -width / 2, -height / 2, width, height);
-        ctx.restore();
-        return;
       }
+
+      drawAiMotionSceneToCanvas({
+        ctx,
+        width,
+        height,
+        progress: segProgress,
+        durationSec: segDurSec,
+        motion,
+        style: project.style,
+        primaryMedia: beatAssets?.primaryImg || null,
+      });
+      return;
     }
 
     const primaryMedia: CanvasImageSource | null =
@@ -690,13 +706,23 @@ function renderCompositeFrame(params: {
     });
   };
 
-  // LAYER 1: Fullscreen or Split-PiP Native Visual Template (Photo / B-Roll / Chart / Collage)
+  // LAYER 1: Fullscreen or Split-PiP AI Motion Graphics + Blended Photo
   if ((isFullscreenMotion || isSplitPip) && motion) {
     drawNativeVisualTemplate();
   }
 
-  // LAYER 2: Speaker Video (Fullscreen A-Roll or Split-PiP Bottom Card, ZERO slow ctx.filter!)
+  // LAYER 2: Speaker Video with Eased Punch-In Camera Motion (across BOTH A-roll & Split-PiP!)
   if (!isFullscreenMotion) {
+    const cam = computeSegmentCameraTransform(
+      localFrame,
+      segDurFrames,
+      activeSeg?.zoomFrom ?? 1.0,
+      activeSeg?.zoomTo ?? 1.07,
+      activeSeg?.panXFrom ?? 0,
+      activeSeg?.panXTo ?? 0,
+      isSplitPip
+    );
+
     if (isSplitPip) {
       const marginX = Math.round((40 * width) / 1080);
       const pipTop = Math.round(height * 0.55);
@@ -716,19 +742,18 @@ function renderCompositeFrame(params: {
       ctx.save();
       drawRoundedTopRect(ctx, marginX, pipTop, pipW, pipH, radius);
       ctx.clip();
+      ctx.translate(marginX + pipW * 0.5 + (cam.panX * width) / 1080, pipTop + pipH * 0.45 + (cam.panY * width) / 1080);
+      ctx.scale(cam.scale, cam.scale);
+      ctx.translate(-(marginX + pipW * 0.5), -(pipTop + pipH * 0.45));
       drawVideoCoverInRect(ctx, videoSource, videoW, videoH, marginX, pipTop, pipW, pipH);
       ctx.restore();
     } else {
-      const zoomFrom = activeSeg?.zoomFrom ?? 1.0;
-      const zoomTo = activeSeg?.zoomTo ?? 1.04;
-      const panFrom = activeSeg?.panXFrom ?? 0;
-      const panTo = activeSeg?.panXTo ?? 0;
-      const scale = interpolateClamp(localFrame, [0, segDurFrames], [zoomFrom, zoomTo]);
-      const panX = (interpolateClamp(localFrame, [0, segDurFrames], [panFrom, panTo]) * width) / 1080;
+      const panX = (cam.panX * width) / 1080;
+      const panY = (cam.panY * width) / 1080;
 
       ctx.save();
-      ctx.translate(width * 0.5 + panX, height * 0.42);
-      ctx.scale(scale, scale);
+      ctx.translate(width * 0.5 + panX, height * 0.42 + panY);
+      ctx.scale(cam.scale, cam.scale);
       ctx.translate(-width * 0.5, -height * 0.42);
       drawVideoCoverInRect(ctx, videoSource, videoW, videoH, 0, 0, width, height);
       ctx.restore();

@@ -5,10 +5,10 @@ import {
   OffthreadVideo,
   Sequence,
   getRemotionEnvironment,
-  interpolate,
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
+import { computeSegmentCameraTransform } from '../lib/canvasCaptionRenderer';
 import { ReelProject, TimelineSegment } from '../types/timeline';
 import { KineticCaptionLayer } from './components/KineticCaptionLayer';
 import { LightSweepTransition } from './components/LightSweepTransition';
@@ -95,17 +95,15 @@ const ContinuousMediaRunView: React.FC<{
   );
   const localFrame = Math.max(0, runFromFrame + frame - segStartFrame);
 
-  const zoomFrom = activeSeg?.zoomFrom ?? 1.0;
-  const zoomTo = activeSeg?.zoomTo ?? 1.04;
-  const panFrom = activeSeg?.panXFrom ?? 0;
-  const panTo = activeSeg?.panXTo ?? 0;
-
-  const scale = interpolate(localFrame, [0, segDurFrames], [zoomFrom, zoomTo], {
-    extrapolateRight: 'clamp',
-  });
-  const panX = interpolate(localFrame, [0, segDurFrames], [panFrom, panTo], {
-    extrapolateRight: 'clamp',
-  });
+  const cam = computeSegmentCameraTransform(
+    localFrame,
+    segDurFrames,
+    activeSeg?.zoomFrom ?? 1.0,
+    activeSeg?.zoomTo ?? 1.07,
+    activeSeg?.panXFrom ?? 0,
+    activeSeg?.panXTo ?? 0,
+    isSplitPip
+  );
 
   const sourceStartFrame = Math.max(0, Math.round(run.sourceStartSec * fps));
   const sourceEndFrame = Math.max(
@@ -128,9 +126,9 @@ const ContinuousMediaRunView: React.FC<{
               boxShadow: '0 -12px 45px rgba(0, 0, 0, 0.28)',
             }
           : {
-              transform: `scale(${!isFullscreenVisual ? scale : 1}) translateX(${
-                !isFullscreenVisual ? panX : 0
-              }px)`,
+              transform: `scale(${!isFullscreenVisual ? cam.scale : 1}) translate(${
+                !isFullscreenVisual ? cam.panX : 0
+              }px, ${!isFullscreenVisual ? cam.panY : 0}px)`,
               transformOrigin: '50% 42%',
               opacity: !isFullscreenVisual ? 1 : 0,
               filter: !isFullscreenVisual ? 'contrast(1.05) saturate(1.06)' : 'none',
@@ -146,6 +144,10 @@ const ContinuousMediaRunView: React.FC<{
           width: '100%',
           height: '100%',
           objectFit: 'cover',
+          transform: isSplitPip
+            ? `scale(${cam.scale}) translate(${cam.panX}px, ${cam.panY}px)`
+            : undefined,
+          transformOrigin: '50% 45%',
         }}
       />
       {!isFullscreenVisual && (
