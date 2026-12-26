@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Loader2, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiUrl } from '../lib/apiClient';
+import { apiUrl, parseApiJson } from '../lib/apiClient';
 import { ReelProject } from '../types/timeline';
 
 interface ExportModalProps {
@@ -44,8 +44,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           headers,
           body: JSON.stringify({ project }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to start render');
+        const data = await parseApiJson<{ jobId: string }>(res, 'Failed to start render');
         if (!cancelled) setJobId(data.jobId);
       } catch (err) {
         if (!cancelled) {
@@ -71,7 +70,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     const timer = setInterval(async () => {
       try {
         const res = await fetch(apiUrl(`/api/render/${jobId}`));
-        const data = await res.json();
+        const data = await parseApiJson<RenderState>(res, 'Failed to check export status');
         if (!active) return;
         setRenderState(data);
         if (data.status === 'done' && !notifiedDoneRef.current) {

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Code2, Loader2, Sparkles } from 'lucide-react';
-import { apiUrl } from '../lib/apiClient';
+import { apiUrl, parseApiJson } from '../lib/apiClient';
 import { RuntimeMotionCode, StyleDNA, TimelineSegment } from '../types/timeline';
 
 interface RuntimeMotionInspectorProps {
@@ -64,9 +64,12 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
           style,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.runtimeMotion) {
-        throw new Error(data.error || 'Failed to regenerate motion illustration');
+      const data = await parseApiJson<{ runtimeMotion?: RuntimeMotionCode }>(
+        res,
+        'Failed to regenerate motion illustration'
+      );
+      if (!data.runtimeMotion) {
+        throw new Error('Failed to regenerate motion illustration');
       }
       onChange({
         ...segment,

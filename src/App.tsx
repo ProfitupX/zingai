@@ -37,7 +37,7 @@ import { SavedProjectItem, SavedStyleItem, UploadPanel } from './components/Uplo
 import { VarenBurstIcon, VarenWordmark } from './components/VarenMotifs';
 import { WordStyleEditor } from './components/WordStyleEditor';
 import { useAuth } from './context/AuthContext';
-import { apiUrl, getApiBaseUrl } from './lib/apiClient';
+import { apiUrl, getApiBaseUrl, parseApiJson } from './lib/apiClient';
 import {
   IS_OWNER_LOCAL_MODE,
   IS_SAAS_PRODUCTION,
@@ -439,8 +439,7 @@ export function App() {
         method: 'POST',
         body: formData,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to extract reference style');
+      const data = await parseApiJson<{ style: StyleDNA }>(res, 'Failed to extract reference style');
       handleSelectStyle(data.style);
       if (user) {
         await saveStylePresetToSupabase(user.id, data.style);
@@ -496,8 +495,7 @@ export function App() {
         method: 'POST',
         body: formData,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Video analysis failed');
+      const data = await parseApiJson<{ project: ReelProject }>(res, 'Video analysis failed');
 
       setProject(data.project);
       setUndoStack([]);
@@ -558,8 +556,7 @@ export function App() {
           removeSilences,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Re-analysis failed');
+      const data = await parseApiJson<{ project: ReelProject }>(res, 'Re-analysis failed');
       setProject(data.project);
       setSelectedSegId(data.project.segments[0]?.id ?? null);
       refreshLocalLibrary();
@@ -651,9 +648,9 @@ export function App() {
       const formData = new FormData();
       formData.append('audioFile', file);
       const res = await fetch(apiUrl('/api/bgm/upload'), { method: 'POST', body: formData });
-      const data = await res.json();
-      if (!res.ok || !data.bgmUrl) {
-        throw new Error(data.error || 'BGM upload failed');
+      const data = await parseApiJson<{ bgmUrl?: string }>(res, 'BGM upload failed');
+      if (!data.bgmUrl) {
+        throw new Error('BGM upload failed');
       }
       commitProjectEdit({
         ...project,
@@ -675,9 +672,9 @@ export function App() {
       const formData = new FormData();
       formData.append('audioFile', file);
       const res = await fetch(apiUrl('/api/sfx/upload'), { method: 'POST', body: formData });
-      const data = await res.json();
-      if (!res.ok || !data.sfxUrl) {
-        throw new Error(data.error || 'SFX upload failed');
+      const data = await parseApiJson<{ sfxUrl?: string }>(res, 'SFX upload failed');
+      if (!data.sfxUrl) {
+        throw new Error('SFX upload failed');
       }
       updateSegment({ ...seg, customSfxUrl: data.sfxUrl });
       commitProjectEdit({
@@ -1230,6 +1227,18 @@ export function App() {
             mobileStudioTab === 'preview' ? 'flex' : 'hidden'
           } lg:flex flex-1 flex-col justify-between p-4 sm:p-5 lg:overflow-y-auto bg-[#F4F2FF]`}
         >
+          {errorMsg && (
+            <div className="mb-3 rounded-2xl border-2 border-[#17143A] bg-[#FF5A3C]/20 px-4 py-3 text-xs font-extrabold text-[#17143A] flex items-center justify-between gap-3 shrink-0">
+              <span>{errorMsg}</span>
+              <button
+                type="button"
+                onClick={() => setErrorMsg(null)}
+                className="rounded-full bg-white px-2 py-0.5 text-[10px] font-black border border-[#17143A] cursor-pointer shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {isAnalyzing ? (
             <GeneratingPsychologyOverlay />
           ) : !project ? (

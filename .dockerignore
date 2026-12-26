@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.git/
+.env
+.env.local
+uploads/
+renders/
+data/
+samples/
+.remotion/
+.vscode/
+*.mp4
+*.wav
+*.mp3

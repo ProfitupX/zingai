@@ -91,7 +91,13 @@ function writeReceiptRecord(rec: PaymentReceiptRecord): void {
   fs.writeFileSync(RECEIPTS_DB_FILE, JSON.stringify(map, null, 2));
 }
 
-app.use(cors());
+app.use(
+  cors({
+    origin: true,
+    credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
 app.use(express.json({ limit: '15mb' }));
 
 app.use('/media', express.static(UPLOADS_DIR));
@@ -1112,6 +1118,8 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`🎬 Caption Studio API running at http://localhost:${PORT}`);
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log(`🎬 ZingAI Studio API running at http://localhost:${PORT}`);
 });
+server.requestTimeout = 300_000;
+server.headersTimeout = 65_000;
