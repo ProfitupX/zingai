@@ -22,6 +22,16 @@ async function getServeUrl(): Promise<string> {
     bundlingPromise = bundle({
       entryPoint: path.resolve(process.cwd(), 'src/remotion/index.ts'),
       publicDir: path.resolve(process.cwd(), 'public'),
+      webpackOverride: (config) => ({
+        ...config,
+        resolve: {
+          ...config.resolve,
+          extensionAlias: {
+            '.js': ['.ts', '.tsx', '.js', '.jsx'],
+            '.mjs': ['.mts', '.mjs'],
+          },
+        },
+      }),
     }).then((loc) => {
       cachedBundleLocation = loc;
       return loc;

@@ -1,5 +1,5 @@
-import { ReelProject, RuntimeMotionCode, StyleDNA, VisualTemplateId } from '../types/timeline.js';
-import { computeSpring, interpolateClamp } from './canvasCaptionRenderer.js';
+import { ReelProject, RuntimeMotionCode, StyleDNA, VisualTemplateId } from '../types/timeline';
+import { computeSpring, interpolateClamp } from './canvasCaptionRenderer';
 
 export interface DrawVisualTemplateParams {
   ctx: CanvasRenderingContext2D;
