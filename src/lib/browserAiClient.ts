@@ -4,6 +4,7 @@ import {
   extractBrowserAudioForAi,
   hydrateProjectBrowserAudio,
 } from './browserAudioPipeline';
+import { buildStyledVectorFallback } from './motionFallback';
 
 export interface ServerlessAnalyzeParams {
   file: File | Blob;
@@ -104,8 +105,36 @@ export async function analyzeVideoWithServerlessPipeline(
         };
       }
     } catch {
-      // Keep Stage 1 captions & motion placeholders if optional Stage 2 call hiccups
+      // Fall through to client styled vector guarantees below so zero motion cards are blank
     }
+
+    // Guarantee EVERY motion_highlight beat has vibrant HTML+SVG+CSS animations even if Stage 2 hiccupped
+    let fallbackSeed = 0;
+    finalProject = {
+      ...finalProject,
+      segments: finalProject.segments.map((seg) => {
+        if (
+          seg.type === 'motion_highlight' &&
+          (!seg.runtimeMotion?.html || !seg.runtimeMotion?.css)
+        ) {
+          const built = buildStyledVectorFallback({
+            label:
+              seg.runtimeMotion?.label ||
+              seg.words
+                .slice(0, 3)
+                .map((w) => w.text)
+                .join(' ') ||
+              'Key Highlight',
+            spokenText: seg.words.map((w) => w.text).join(' '),
+            mode: seg.runtimeMotion?.mode || 'split_pip',
+            style: finalProject.style,
+            variantSeed: fallbackSeed++,
+          });
+          return { ...seg, runtimeMotion: built };
+        }
+        return seg;
+      }),
+    };
   }
 
   return hydrateProjectBrowserAudio(finalProject);

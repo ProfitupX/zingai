@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { buildStyledVectorFallback } from '../src/lib/motionFallback.js';
 import { ensureMixedTypography } from '../src/types/captionTemplates.js';
 import { WORLDWIDE_EDITING_PRESETS } from '../src/types/editingStyles.js';
 import { resolveLanguagePreset } from '../src/types/languages.js';
@@ -97,14 +98,15 @@ export async function callGeminiWithRetry(
   bodyObj: any,
   fallbackChain = [
     primaryModel,
-    'gemini-3-flash-preview',
     'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite',
-    'gemini-3.5-flash',
+    'gemini-3-flash-preview',
   ],
-  timeoutMs = 45000
+  timeoutMs = 38000
 ): Promise<any> {
-  const modelsToTry = fallbackChain.filter((m, i, arr) => Boolean(m) && arr.indexOf(m) === i);
+  // Cap to at most 3 distinct healthy models so 1 prompt never snowballs into 10+ quota hits
+  const modelsToTry = fallbackChain
+    .filter((m, i, arr) => Boolean(m) && arr.indexOf(m) === i)
+    .slice(0, 3);
   let lastError = '';
 
   for (const model of modelsToTry) {
@@ -161,7 +163,7 @@ export async function callGeminiWithRetry(
         throw new Error(lastError);
       }
 
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 450));
       break;
     }
   }
@@ -904,7 +906,8 @@ export function buildContiguousTimelineFromWords(
       const c = mergedChunks[mi];
       if (c.type === 'motion_highlight') {
         motionSeen++;
-        if (motionSeen > 8) {
+        // Cap at 5 motion beats so ALL motion scenes generate in 1 single API call
+        if (motionSeen > 5) {
           c.type = 'a_roll';
           c.runtimeMotion = undefined;
         }
@@ -924,7 +927,7 @@ export function buildContiguousTimelineFromWords(
     }
 
     if (style.highlightFrequency !== 'none' && mergedChunks.length >= 3) {
-      const desired = style.highlightFrequency === 'high' ? 6 : 4;
+      const desired = style.highlightFrequency === 'high' ? 5 : 3;
       const maxFeasible = Math.min(desired, Math.max(1, Math.floor(mergedChunks.length / 2)));
       if (motionSeen < maxFeasible) {
         const needed = maxFeasible - motionSeen;
@@ -1015,8 +1018,8 @@ export function buildContiguousTimelineFromWords(
 }
 
 /**
- * Generates animated SVG / framed photo motion scenes (Stage 2).
- * Accepts an optional photo resolver (inline data-URL on Vercel serverless, or cached disk URL locally).
+ * Generates animated SVG / framed photo motion scenes in ONE single Gemini call (Stage 2).
+ * Uses tiny __PHOTO_k__ placeholders in the prompt so base64 image payloads never bloat tokens.
  */
 export async function generateRuntimeMotionScenesCore(
   apiKey: string,
@@ -1029,169 +1032,171 @@ export async function generateRuntimeMotionScenesCore(
   const motionSegs = segments.filter((s) => s.type === 'motion_highlight');
   if (motionSegs.length === 0) return;
 
+  const isSingleManualRegen = motionSegs.length === 1 && imageQueries.size > 0;
   const resolver =
     photoResolver ||
     (async (q: string) => {
-      const inline = await fetchMotionGraphicPhotoInline(q);
+      const inline = await fetchMotionGraphicPhotoInline(q, {
+        useVisionJudge: isSingleManualRegen,
+      });
       return inline ? { url: inline.dataUrl, query: inline.query } : null;
     });
 
-  const resolvedPhotos = await Promise.all(
-    motionSegs.map(async (seg, idx) => {
-      const explicitQuery = imageQueries.get(seg.id)?.trim();
-      if (!explicitQuery) return null;
-      if (idx > 3 && motionSegs.length > 4) return null;
-      return resolver(explicitQuery).catch(() => null);
-    })
-  );
+  // Fetch at most 2 exact subject photos per Reel to keep payload lightweight & latency ~1s
+  const photoQueryJobs: Array<{ segIdx: number; query: string }> = [];
+  for (let i = 0; i < motionSegs.length && photoQueryJobs.length < 2; i++) {
+    const q = imageQueries.get(motionSegs[i].id)?.trim();
+    if (q) photoQueryJobs.push({ segIdx: i, query: q });
+  }
 
-  const motionModel = process.env.GEMINI_MOTION_MODEL || 'gemini-3-flash-preview';
-  const sceneRequests = motionSegs.map((seg, idx) => {
+  const resolvedPhotos: Array<{ url: string; query: string } | null> = new Array(
+    motionSegs.length
+  ).fill(null);
+
+  if (photoQueryJobs.length > 0) {
+    const results = await Promise.all(
+      photoQueryJobs.map((job) => resolver(job.query).catch(() => null))
+    );
+    photoQueryJobs.forEach((job, rIdx) => {
+      resolvedPhotos[job.segIdx] = results[rIdx];
+    });
+  }
+
+  const placeholderToUrl = new Map<string, string>();
+  const segIdxToPlaceholder = new Map<number, string>();
+
+  const sceneRequests = motionSegs.slice(0, 5).map((seg, idx) => {
     const photo = resolvedPhotos[idx];
+    let photoPlaceholder: string | null = null;
+    if (photo?.url) {
+      photoPlaceholder = `__PHOTO_${idx}__`;
+      placeholderToUrl.set(photoPlaceholder, photo.url);
+      segIdxToPlaceholder.set(idx, photoPlaceholder);
+    }
     return {
       segmentId: seg.id,
       durationSec: +(seg.endSec - seg.startSec).toFixed(2),
       mode: seg.runtimeMotion?.mode || 'split_pip',
       label: seg.runtimeMotion?.label || 'Highlight',
       spokenText: seg.words.map((w) => w.text).join(' '),
-      brief: briefs.get(seg.id) || seg.runtimeMotion?.label || 'Animated editorial vector illustration',
-      photoAssetUrl: photo?.url || null,
+      brief:
+        briefs.get(seg.id) ||
+        seg.runtimeMotion?.label ||
+        'Animated editorial vector illustration',
+      photoPlaceholder,
       photoSubject: photo?.query || null,
     };
   });
 
-  const batches: Array<typeof sceneRequests> = [];
-  for (let i = 0; i < sceneRequests.length; i += 3) {
-    batches.push(sceneRequests.slice(i, i + 3));
-  }
+  const motionModel = process.env.GEMINI_MOTION_MODEL || 'gemini-3-flash-preview';
 
   try {
-    await Promise.all(
-      batches.map(async (batch) => {
-        const prompt = `You are an elite Apple Keynote / Kurzgesagt / Linear Motion Graphics & Vector Illustration Director.
-Design bespoke, studio-quality animated SVG illustrations, framed photo motion cards & CSS @keyframes scenes for these ${batch.length} vertical (1080x1920) Reel scenes.
+    const prompt = `You are an elite Apple Keynote / Kurzgesagt / Linear Motion Graphics & Vector Illustration Director.
+Design concise, studio-quality animated SVG illustrations & CSS @keyframes scenes for these ${sceneRequests.length} vertical (1080x1920) Reel beats.
 
-DESIGN SYSTEM PALETTE:
-- Card Background: ${style.cardBgColor || '#131126'}
+PALETTE & FONTS:
+- Card Background: ${style.cardBgColor && !/^#(?:F|E|D)[0-9A-F]{5}$/i.test(style.cardBgColor) ? style.cardBgColor : '#17143A'} (rich dark contrast preferred)
 - Primary Accent: ${style.primaryAccent || '#5546FF'}
-- Secondary Neon Accent: ${style.secondaryAccent || '#BFFF0A'} (pair with #FF7BCA coral-pink or #7FE3FF sky cyan)
-- Fonts available: 'Syne', 'Montserrat', 'Playfair Display', 'Space Grotesk', 'JetBrains Mono', 'Inter', 'Caveat'
+- Secondary Neon Accent: ${style.secondaryAccent || '#BFFF0A'} (also #FF7BCA, #7FE3FF)
+- Fonts: 'Syne', 'Montserrat', 'Playfair Display', 'Space Grotesk', 'JetBrains Mono', 'Inter'
 
-SCENES TO ILLUSTRATE & ANIMATE:
-${JSON.stringify(batch, null, 2)}
+SCENES TO ILLUSTRATE (ALL IN ONE RESPONSE):
+${JSON.stringify(sceneRequests)}
 
 RULES:
-1. WHEN \`photoAssetUrl\` IS PROVIDED (NON-NULL):
-   - Embed \`<img class="hero-img" src="<exact photoAssetUrl>" alt="" />\` INSIDE a bespoke animated motion frame (neon border, kinetic floating badge, bold+italic headline, animated inline <svg> accents).
-   - NEVER alter or replace \`photoAssetUrl\`, and NEVER invent external https:// URLs!
-2. WHEN \`photoAssetUrl\` IS NULL:
-   - Include a crisp center-piece inline \`<svg width="580" height="320" viewBox="0 0 580 320">\` with 10 to 16 rich vector elements, <defs> gradients & clean shapes.
-3. CHOREOGRAPHED CSS @KEYFRAMES:
-   - Declare \`transform-box: fill-box; transform-origin: center;\` on animated SVG elements.
-   - Zero <script>, zero @import rules, zero SMIL <animate>.
-4. SAFE ZONE LAYOUT:
-   - "split_pip": fits TOP 55% (1080x1056).
-   - "fullscreen": keep main artwork & text in TOP 66% so bottom captions stay clear.
-   - "overlay": compact floating badge.`;
+1. WHEN \`photoPlaceholder\` IS NON-NULL (e.g. "__PHOTO_0__"):
+   - Embed \`<img class="hero-img" src="__PHOTO_0__" alt="" />\` (EXACT placeholder token, never alter it!) inside a stylish animated frame card + short headline + tiny decorative SVG accents.
+2. WHEN \`photoPlaceholder\` IS NULL:
+   - Write a crisp compact inline \`<svg width="480" height="290" viewBox="0 0 480 290">\` (8-12 clean shapes/gradients) + bold keyword pill/card.
+3. Keep each scene's html + css concise and self-contained (< 1400 chars per scene).
+4. CSS @KEYFRAMES: Use \`transform-box: fill-box; transform-origin: center;\`. Zero <script>, zero @import, zero external https:// URLs.
+5. LAYOUT:
+   - "split_pip": artwork centered cleanly in top half.
+   - "fullscreen": keep artwork & badge in upper 66% so bottom captions remain clear.
+   - "overlay": compact floating top badge.`;
 
-        const json = await callGeminiWithRetry(
-          apiKey,
-          motionModel,
-          {
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.55,
-              responseMimeType: 'application/json',
-              responseSchema: STAGE2_MOTION_SCHEMA,
-              thinkingConfig: { thinkingLevel: 'low' },
-            },
-          },
-          [
-            motionModel,
-            'gemini-3-flash-preview',
-            'gemini-3.5-flash',
-            'gemini-3.5-flash-lite',
-            'gemini-3.1-flash-lite',
-          ],
-          42000
-        );
+    const json = await callGeminiWithRetry(
+      apiKey,
+      motionModel,
+      {
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.45,
+          maxOutputTokens: 8192,
+          responseMimeType: 'application/json',
+          responseSchema: STAGE2_MOTION_SCHEMA,
+          thinkingConfig: { thinkingLevel: 'low' },
+        },
+      },
+      [motionModel, 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
+      42000
+    );
 
-        const txt = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!txt) return;
-        const parsed = parseGeminiJson(txt);
-        if (!Array.isArray(parsed.scenes)) return;
-
-        for (const sc of parsed.scenes) {
-          const target = motionSegs.find((m) => m.id === sc.segmentId);
+    const txt = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (txt) {
+      const parsed = parseGeminiJson(txt);
+      if (Array.isArray(parsed.scenes)) {
+        for (let sIdx = 0; sIdx < parsed.scenes.length; sIdx++) {
+          const sc = parsed.scenes[sIdx];
+          const targetIdx = motionSegs.findIndex((m) => m.id === sc.segmentId);
+          const target = targetIdx >= 0 ? motionSegs[targetIdx] : undefined;
           if (target && sc.html && sc.css) {
+            let finalHtml = String(sc.html);
             let finalCss = String(sc.css);
+
+            // Replace short __PHOTO_k__ placeholder with real inline base64 data URL / local asset
+            for (const [token, realUrl] of placeholderToUrl.entries()) {
+              if (finalHtml.includes(token)) {
+                finalHtml = finalHtml.split(token).join(realUrl);
+              }
+            }
+            const expectedToken = segIdxToPlaceholder.get(targetIdx);
+            if (expectedToken) {
+              const expectedUrl = placeholderToUrl.get(expectedToken);
+              if (expectedUrl && !finalHtml.includes(expectedUrl)) {
+                finalHtml = `<div style="display:flex;flex-direction:column;align-items:center;gap:18px;"><img class="hero-img" src="${expectedUrl}" alt="" style="width:480px;height:320px;object-fit:cover;border-radius:28px;border:4px solid ${style.secondaryAccent || '#BFFF0A'};" />${finalHtml}</div>`;
+              }
+            }
+
             if (!/@keyframes\s+/i.test(finalCss)) {
               finalCss += `\n@keyframes cgPop{0%{opacity:0;transform:scale(0.9) translateY(18px)}100%{opacity:1;transform:scale(1) translateY(0)}}\n@keyframes cgFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}\nsvg,.hero-img{transform-box:fill-box;transform-origin:center;animation:cgPop 0.5s ease-out both, cgFloat 3s 0.5s ease-in-out infinite}`;
             }
+
             target.runtimeMotion = {
               mode: ['fullscreen', 'split_pip', 'overlay'].includes(sc.mode)
                 ? sc.mode
                 : target.runtimeMotion?.mode || 'split_pip',
               label: sc.label || target.runtimeMotion?.label || 'Highlight',
-              bgColor: sc.bgColor || style.cardBgColor || '#131126',
-              html: String(sc.html),
+              bgColor:
+                sc.bgColor ||
+                (style.cardBgColor && !/^#(?:F|E|D)[0-9A-F]{5}$/i.test(style.cardBgColor)
+                  ? style.cardBgColor
+                  : '#17143A'),
+              html: finalHtml,
               css: finalCss,
             };
           }
         }
-      })
-    );
+      }
+    }
   } catch (err) {
     console.warn(
-      'Stage 2 motion scene gen fell back to vector card:',
+      'Stage 2 motion scene gen fell back to styled vector cards:',
       err instanceof Error ? err.message : err
     );
   }
 
-  for (const seg of motionSegs) {
-    if (!seg.runtimeMotion?.html) {
-      const title =
-        seg.runtimeMotion?.label || seg.words.slice(0, 3).map((w) => w.text).join(' ') || 'Key Insight';
-      const accent = style.primaryAccent || '#5546FF';
-      const neon = style.secondaryAccent || '#BFFF0A';
-      seg.runtimeMotion = {
+  for (let i = 0; i < motionSegs.length; i++) {
+    const seg = motionSegs[i];
+    if (!seg.runtimeMotion?.html || !seg.runtimeMotion?.css) {
+      seg.runtimeMotion = buildStyledVectorFallback({
+        label: seg.runtimeMotion?.label || seg.words.slice(0, 3).map((w) => w.text).join(' ') || 'Key Insight',
+        spokenText: seg.words.map((w) => w.text).join(' '),
         mode: seg.runtimeMotion?.mode || 'split_pip',
-        label: title,
-        bgColor: style.cardBgColor || '#17143A',
-        css: `
-          @keyframes popSpring { 0% { opacity:0; transform:scale(0.84) translateY(28px); } 100% { opacity:1; transform:scale(1) translateY(0); } }
-          @keyframes drawArc { 0% { stroke-dashoffset: 620; } 100% { stroke-dashoffset: 0; } }
-          @keyframes spinSlow { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-          @keyframes barGrow { 0% { transform: scaleY(0.15); opacity:0.3; } 100% { transform: scaleY(1); opacity:1; } }
-          .scene-wrap { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:24px; padding:42px; width:100%; }
-          .vec-stage { animation: popSpring 0.55s cubic-bezier(0.2,0.85,0.25,1) both; }
-          .ring-draw { stroke-dasharray: 620; animation: drawArc 1.1s 0.08s ease-out both; }
-          .orb-spin { transform-box: fill-box; transform-origin: center; animation: spinSlow 6s linear infinite; }
-          .bar-1 { transform-box: fill-box; transform-origin: bottom center; animation: barGrow 0.6s 0.12s ease-out both; }
-          .bar-2 { transform-box: fill-box; transform-origin: bottom center; animation: barGrow 0.65s 0.24s ease-out both; }
-          .bar-3 { transform-box: fill-box; transform-origin: bottom center; animation: barGrow 0.7s 0.36s ease-out both; }
-          .pill { background:${accent}; border:3px solid #17143A; box-shadow:6px 6px 0 ${neon}; color:#FFF; font-family:'Montserrat',sans-serif; font-weight:900; font-size:52px; padding:18px 40px; border-radius:24px; text-align:center; animation: popSpring 0.6s 0.16s ease-out both; }
-        `,
-        html: `
-          <div class="scene-wrap">
-            <svg class="vec-stage" width="480" height="300" viewBox="0 0 480 300" fill="none">
-              <defs>
-                <linearGradient id="gBar" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="${neon}"/>
-                  <stop offset="100%" stop-color="${accent}"/>
-                </linearGradient>
-              </defs>
-              <rect x="44" y="28" width="392" height="244" rx="34" fill="#17143A" stroke="${neon}" stroke-width="5"/>
-              <circle class="ring-draw" cx="155" cy="150" r="76" stroke="${accent}" stroke-width="10" stroke-linecap="round"/>
-              <path class="orb-spin" d="M155 108 L166 139 L198 150 L166 161 L155 192 L144 161 L112 150 L144 139 Z" fill="${neon}"/>
-              <rect class="bar-1" x="268" y="164" width="34" height="72" rx="10" fill="url(#gBar)"/>
-              <rect class="bar-2" x="318" y="124" width="34" height="112" rx="10" fill="#FF7BCA"/>
-              <rect class="bar-3" x="368" y="82" width="34" height="154" rx="10" fill="${neon}"/>
-            </svg>
-            <div class="pill">${title}</div>
-          </div>
-        `,
-      };
+        style,
+        variantSeed: i,
+        photoDataUrl: resolvedPhotos[i]?.url || null,
+      });
     }
   }
 }

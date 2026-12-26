@@ -67,7 +67,7 @@ async function fetchJsonSafe(
 async function downloadImageBuffer(
   url: string,
   minBytes = 3500,
-  maxBytes = 2.2 * 1024 * 1024
+  maxBytes = 420 * 1024
 ): Promise<{ base64: string; mimeType: string } | null> {
   try {
     const res = await fetch(url, {
@@ -222,7 +222,8 @@ Return strictly JSON: {"bestIndex": number, "reason": "short phrase"}`,
  * Returns an inline base64 data URL so browser canvas MP4 exports stay 100% CORS-clean.
  */
 export async function fetchMotionGraphicPhotoInline(
-  query: string
+  query: string,
+  options: { useVisionJudge?: boolean } = {}
 ): Promise<InlinePhotoAsset | null> {
   const cleanQ = query.trim().replace(/\s+/g, ' ');
   if (!cleanQ) return null;
@@ -244,8 +245,8 @@ export async function fetchMotionGraphicPhotoInline(
   const gKey = process.env.GOOGLE_SEARCH_API_KEY;
   const gCx = process.env.GOOGLE_SEARCH_CX;
   if (gKey && gCx) {
-    const gUrl = `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(gKey)}&cx=${encodeURIComponent(gCx)}&q=${encodeURIComponent(cleanQ)}&searchType=image&num=6&imgSize=medium&safe=active`;
-    const gData = await fetchJsonSafe(gUrl);
+    const gUrl = `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(gKey)}&cx=${encodeURIComponent(gCx)}&q=${encodeURIComponent(cleanQ)}&searchType=image&num=5&imgSize=medium&safe=active`;
+    const gData = await fetchJsonSafe(gUrl, {}, 5000);
     if (Array.isArray(gData?.items)) {
       for (const item of gData.items) {
         pushCand(item?.link, `${item?.title || ''} ${item?.snippet || ''}`, 5);
@@ -255,17 +256,21 @@ export async function fetchMotionGraphicPhotoInline(
 
   const [wpData, wcData] = await Promise.all([
     fetchJsonSafe(
-      `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQ)}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=720&format=json`
+      `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQ)}&gsrlimit=4&prop=pageimages&piprop=thumbnail&pithumbsize=540&format=json`,
+      {},
+      5000
     ),
     fetchJsonSafe(
-      `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(`${cleanQ} filetype:bitmap`)}&gsrlimit=5&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=720&format=json`
+      `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(`${cleanQ} filetype:bitmap`)}&gsrlimit=4&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=540&format=json`,
+      {},
+      5000
     ),
   ]);
 
   if (wpData?.query?.pages) {
     for (const page of Object.values(wpData.query.pages) as any[]) {
       const w = Number(page?.thumbnail?.width || 0);
-      if (w === 0 || w >= 320) {
+      if (w === 0 || w >= 300) {
         pushCand(page?.thumbnail?.source, page?.title || '', 4);
       }
     }
@@ -281,40 +286,49 @@ export async function fetchMotionGraphicPhotoInline(
   }
 
   const entityTokens = extractEntityTokens(cleanQ);
-  const [ovData, pData, pxData] = await Promise.all([
-    fetchJsonSafe(
-      `https://api.openverse.org/v1/images/?q=${encodeURIComponent(cleanQ)}&page_size=6&mature=false`
-    ),
-    process.env.PEXELS_API_KEY
-      ? fetchJsonSafe(
-          `https://api.pexels.com/v1/search?query=${encodeURIComponent(cleanQ)}&per_page=3&orientation=portrait`,
-          { Authorization: process.env.PEXELS_API_KEY }
-        )
-      : Promise.resolve(null),
-    process.env.PIXABAY_API_KEY
-      ? fetchJsonSafe(
-          `https://pixabay.com/api/?key=${encodeURIComponent(process.env.PIXABAY_API_KEY)}&q=${encodeURIComponent(cleanQ)}&image_type=photo&per_page=3&safesearch=true`
-        )
-      : Promise.resolve(null),
-  ]);
+  // Skip slow/ambiguous stock APIs when querying named entities unless no high-score Wiki/Google match appeared
+  const bestSoFar = rawCandidates.reduce((m, c) => Math.max(m, c.score), -999);
+  if (bestSoFar < 44) {
+    const [ovData, pData, pxData] = await Promise.all([
+      fetchJsonSafe(
+        `https://api.openverse.org/v1/images/?q=${encodeURIComponent(cleanQ)}&page_size=5&mature=false`,
+        {},
+        5000
+      ),
+      process.env.PEXELS_API_KEY
+        ? fetchJsonSafe(
+            `https://api.pexels.com/v1/search?query=${encodeURIComponent(cleanQ)}&per_page=3&orientation=portrait`,
+            { Authorization: process.env.PEXELS_API_KEY },
+            5000
+          )
+        : Promise.resolve(null),
+      process.env.PIXABAY_API_KEY
+        ? fetchJsonSafe(
+            `https://pixabay.com/api/?key=${encodeURIComponent(process.env.PIXABAY_API_KEY)}&q=${encodeURIComponent(cleanQ)}&image_type=photo&per_page=3&safesearch=true`,
+            {},
+            5000
+          )
+        : Promise.resolve(null),
+    ]);
 
-  if (Array.isArray(ovData?.results)) {
-    for (const item of ovData.results) {
-      const w = Number(item?.width || 0);
-      const tags = Array.isArray(item?.tags) ? item.tags.map((t: any) => t?.name || '').join(' ') : '';
-      if (w === 0 || w >= 400) {
-        pushCand(item?.thumbnail || item?.url, `${item?.title || ''} ${tags}`, 2.5);
+    if (Array.isArray(ovData?.results)) {
+      for (const item of ovData.results) {
+        const w = Number(item?.width || 0);
+        const tags = Array.isArray(item?.tags) ? item.tags.map((t: any) => t?.name || '').join(' ') : '';
+        if (w === 0 || w >= 400) {
+          pushCand(item?.thumbnail || item?.url, `${item?.title || ''} ${tags}`, 2.5);
+        }
       }
     }
-  }
-  if (Array.isArray(pData?.photos)) {
-    for (const ph of pData.photos) {
-      pushCand(ph?.src?.large || ph?.src?.medium, ph?.alt || '', entityTokens.length > 0 ? 1.5 : 3.2);
+    if (Array.isArray(pData?.photos)) {
+      for (const ph of pData.photos) {
+        pushCand(ph?.src?.large || ph?.src?.medium, ph?.alt || '', entityTokens.length > 0 ? 1.5 : 3.2);
+      }
     }
-  }
-  if (Array.isArray(pxData?.hits)) {
-    for (const hit of pxData.hits) {
-      pushCand(hit?.webformatURL || hit?.largeImageURL, hit?.tags || '', entityTokens.length > 0 ? 1.5 : 3.0);
+    if (Array.isArray(pxData?.hits)) {
+      for (const hit of pxData.hits) {
+        pushCand(hit?.webformatURL || hit?.largeImageURL, hit?.tags || '', entityTokens.length > 0 ? 1.5 : 3.0);
+      }
     }
   }
 
@@ -323,13 +337,15 @@ export async function fetchMotionGraphicPhotoInline(
     .filter((c) => {
       if (seenUrls.has(c.url)) return false;
       seenUrls.add(c.url);
+      // Require strong deterministic score during zero-extra-quota auto runs so off-topic photos are skipped cleanly
+      if (!options.useVisionJudge && c.score < 42) return false;
       return true;
     })
     .sort((a, b) => b.score - a.score)
-    .slice(0, 5);
+    .slice(0, options.useVisionJudge ? 4 : 2);
 
   const downloaded: Array<{ base64: string; title: string; mimeType: string }> = [];
-  for (let i = 0; i < ranked.length && downloaded.length < 3; i++) {
+  for (let i = 0; i < ranked.length && downloaded.length < (options.useVisionJudge ? 3 : 1); i++) {
     const img = await downloadImageBuffer(ranked[i].url);
     if (img) {
       downloaded.push({ base64: img.base64, title: ranked[i].title, mimeType: img.mimeType });
@@ -338,7 +354,9 @@ export async function fetchMotionGraphicPhotoInline(
 
   if (downloaded.length === 0) return null;
 
-  const pickedIdx = await selectBestImageWithGeminiVision(cleanQ, downloaded);
+  const pickedIdx = options.useVisionJudge
+    ? await selectBestImageWithGeminiVision(cleanQ, downloaded)
+    : 0;
   if (pickedIdx < 0 || !downloaded[pickedIdx]) return null;
 
   const chosen = downloaded[pickedIdx];
