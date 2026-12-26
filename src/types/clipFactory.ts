@@ -1,4 +1,4 @@
-import { CaptionMode, ReelProject } from './timeline';
+import { CaptionMode, ReelProject } from './timeline.js';
 
 export type FramingMode = 'portrait_crop' | 'landscape_blurred';
 

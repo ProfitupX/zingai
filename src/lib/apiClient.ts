@@ -40,8 +40,9 @@ export async function parseApiJson<T = Record<string, unknown>>(
         `Video processing backend is not connected on this host (HTTP ${res.status}). Host the full-stack app on Render/Railway (npm run start), or set VITE_API_BASE_URL in your frontend host settings.`
       );
     }
+    const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 140);
     throw new Error(
-      `Video server returned an unexpected response (HTTP ${res.status}). Ensure your backend service is running and GEMINI_API_KEY is configured.`
+      `Server returned HTTP ${res.status}${snippet ? ` (${snippet})` : ''}. Check GEMINI_API_KEY & server logs.`
     );
   }
 

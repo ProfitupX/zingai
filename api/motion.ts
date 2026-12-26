@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { generateRuntimeMotionScenesCore } from '../server/serverlessDirector';
-import { DEFAULT_STYLE_DNA, StyleDNA, TimelineSegment } from '../src/types/timeline';
+import { generateRuntimeMotionScenesCore } from '../server/serverlessDirector.js';
+import { DEFAULT_STYLE_DNA, StyleDNA, TimelineSegment } from '../src/types/timeline.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'OPTIONS') {

@@ -3,8 +3,8 @@ import {
   generateCaptionsTimelineFromAudio,
   SilenceGap,
   SpeechWindow,
-} from '../server/serverlessDirector';
-import { CaptionMode, DEFAULT_STYLE_DNA, StyleDNA } from '../src/types/timeline';
+} from '../server/serverlessDirector.js';
+import { CaptionMode, DEFAULT_STYLE_DNA, StyleDNA } from '../src/types/timeline.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'OPTIONS') {

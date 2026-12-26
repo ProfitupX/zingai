@@ -4,7 +4,7 @@ import {
   CaptionWord,
   StyleDNA,
   WordStyle,
-} from './timeline';
+} from './timeline.js';
 
 export interface CaptionPreviewWord {
   text: string;

@@ -1,4 +1,4 @@
-import { StyleDNA } from './timeline';
+import { StyleDNA } from './timeline.js';
 
 export interface WorldwideEditingPreset {
   id: string;

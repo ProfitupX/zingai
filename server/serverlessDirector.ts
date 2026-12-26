@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import { ensureMixedTypography } from '../src/types/captionTemplates';
-import { WORLDWIDE_EDITING_PRESETS } from '../src/types/editingStyles';
-import { resolveLanguagePreset } from '../src/types/languages';
+import { ensureMixedTypography } from '../src/types/captionTemplates.js';
+import { WORLDWIDE_EDITING_PRESETS } from '../src/types/editingStyles.js';
+import { resolveLanguagePreset } from '../src/types/languages.js';
 import {
   CaptionMode,
   CaptionWord,
@@ -12,8 +12,8 @@ import {
   TimelineSegment,
   TransitionType,
   WordStyle,
-} from '../src/types/timeline';
-import { fetchMotionGraphicPhotoInline } from './serverlessImages';
+} from '../src/types/timeline.js';
+import { fetchMotionGraphicPhotoInline } from './serverlessImages.js';
 
 export interface SilenceGap {
   startSec: number;
