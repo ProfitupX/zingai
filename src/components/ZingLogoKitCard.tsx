@@ -153,22 +153,29 @@ export const ZingLogoKitCard: React.FC = () => {
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#17143A] bg-white/90 px-3 py-0.5 rounded-full border border-[#17143A]/20">
                 Transparent Emblem (No Box)
               </div>
-              <div className="flex flex-wrap justify-center gap-2 w-full">
+              <div className="flex flex-wrap justify-center gap-1.5 w-full">
+                <a
+                  href="/brand/zingai-logo-transparent.png"
+                  download="zingai-logo-transparent.png"
+                  className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-[#17143A] px-3 py-1.5 text-[11px] font-black text-[#BFFF0A] hover:bg-[#5546FF] hover:text-white"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  2048px PNG
+                </a>
+                <a
+                  href="/brand/zingai-logo-light.jpg"
+                  download="zingai-logo-light.jpg"
+                  className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-white px-3 py-1.5 text-[11px] font-black text-[#17143A] hover:bg-[#BFFF0A]"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Light JPG
+                </a>
                 <button
                   type="button"
                   onClick={() => downloadSvgString(buildZingIconSvgString(), 'zingai-logo-transparent.svg')}
-                  className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-white px-3.5 py-1.5 text-[11px] font-black text-[#17143A] hover:bg-[#BFFF0A] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-white/80 px-2.5 py-1.5 text-[10px] font-extrabold text-[#17143A] hover:bg-[#C9C4FF] cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" />
                   SVG
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadPngFromSvg(buildZingIconSvgString(), 'zingai-logo-transparent-1024.png', 1024)}
-                  className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-[#17143A] px-3.5 py-1.5 text-[11px] font-black text-[#BFFF0A] hover:bg-[#5546FF] hover:text-white cursor-pointer"
-                >
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  1024px PNG
                 </button>
               </div>
             </div>
@@ -178,15 +185,29 @@ export const ZingLogoKitCard: React.FC = () => {
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#BFFF0A]">
                 On Dark Canvas Preview
               </div>
-              <div className="flex flex-wrap justify-center gap-2 w-full">
-                <button
-                  type="button"
-                  onClick={() => downloadPngFromSvg(buildZingIconSvgString(), 'zingai-logo-2048-hd.png', 2048)}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#BFFF0A] px-3.5 py-1.5 text-[11px] font-black text-[#17143A] hover:bg-white cursor-pointer"
+              <div className="flex flex-wrap justify-center gap-1.5 w-full">
+                <a
+                  href="/brand/zingai-logo-dark.jpg"
+                  download="zingai-logo-dark.jpg"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#BFFF0A] px-3 py-1.5 text-[11px] font-black text-[#17143A] hover:bg-white"
                 >
                   <ImageIcon className="w-3.5 h-3.5" />
-                  2048px Ultra-HD PNG
-                </button>
+                  Dark Profile JPG
+                </a>
+                <a
+                  href="/brand/zingai-logo-reveal.png"
+                  download="zingai-logo-reveal.png"
+                  className="inline-flex items-center gap-1 rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-[11px] font-black text-white hover:bg-white/20"
+                >
+                  Lockup PNG
+                </a>
+                <a
+                  href="/brand/zingai-logo-reveal.jpg"
+                  download="zingai-logo-reveal.jpg"
+                  className="inline-flex items-center gap-1 rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-[11px] font-black text-white hover:bg-white/20"
+                >
+                  Lockup JPG
+                </a>
               </div>
             </div>
           </div>
@@ -195,48 +216,76 @@ export const ZingLogoKitCard: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase text-[#17143A]">
                 <Palette className="w-4 h-4 text-[#5546FF]" />
-                Luxury Wordmarks &amp; Animated SVG
+                Luxury Wordmarks (PNG, JPG &amp; SVG)
               </span>
-              <span className="text-[10px] font-bold text-[#17143A]/65">Vector • Zero Quality Loss</span>
+              <span className="text-[10px] font-bold text-[#17143A]/65">2460×720 Ultra-HD</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <img
-                src="/brand/zingai-wordmark-dark.svg"
+                src="/brand/zingai-wordmark-dark.png"
                 alt="ZingAI Dark Wordmark"
                 className="w-full rounded-xl border-2 border-[#17143A] shadow-sm"
               />
               <img
-                src="/brand/zingai-wordmark-light.svg"
+                src="/brand/zingai-wordmark-light.png"
                 alt="ZingAI Light Wordmark"
                 className="w-full rounded-xl border-2 border-[#17143A] shadow-sm"
               />
             </div>
 
-            <div className="flex flex-wrap gap-2 pt-1">
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              <a
+                href="/brand/zingai-wordmark-dark.png"
+                download="zingai-wordmark-dark.png"
+                className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-[#17143A] px-3 py-1.5 text-[11px] font-extrabold text-[#BFFF0A] hover:bg-[#5546FF] hover:text-white"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                Dark PNG
+              </a>
+              <a
+                href="/brand/zingai-wordmark-dark.jpg"
+                download="zingai-wordmark-dark.jpg"
+                className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-[#17143A] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#5546FF]"
+              >
+                Dark JPG
+              </a>
+              <a
+                href="/brand/zingai-wordmark-light.png"
+                download="zingai-wordmark-light.png"
+                className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#17143A] hover:bg-[#BFFF0A]"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                Light PNG
+              </a>
+              <a
+                href="/brand/zingai-wordmark-light.jpg"
+                download="zingai-wordmark-light.jpg"
+                className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#17143A] hover:bg-[#BFFF0A]"
+              >
+                Light JPG
+              </a>
               <a
                 href="/brand/zingai-wordmark-dark.svg"
                 download="zingai-wordmark-dark.svg"
-                className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#17143A] bg-[#17143A] px-3.5 py-1.5 text-[11px] font-extrabold text-[#BFFF0A] hover:bg-[#5546FF] hover:text-white"
+                className="inline-flex items-center gap-1 rounded-full border border-[#17143A]/40 bg-white px-2.5 py-1.5 text-[10px] font-extrabold text-[#17143A] hover:bg-[#C9C4FF]"
               >
-                <Download className="w-3.5 h-3.5" />
-                Dark Wordmark SVG
+                Dark SVG
               </a>
               <a
                 href="/brand/zingai-wordmark-light.svg"
                 download="zingai-wordmark-light.svg"
-                className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#17143A] bg-white px-3.5 py-1.5 text-[11px] font-extrabold text-[#17143A] hover:bg-[#BFFF0A]"
+                className="inline-flex items-center gap-1 rounded-full border border-[#17143A]/40 bg-white px-2.5 py-1.5 text-[10px] font-extrabold text-[#17143A] hover:bg-[#C9C4FF]"
               >
-                <Download className="w-3.5 h-3.5" />
-                Light Wordmark SVG
+                Light SVG
               </a>
               <a
                 href="/brand/zingai-logo-animated.svg"
                 download="zingai-logo-animated.svg"
-                className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#17143A] bg-[#FF7BCA] px-3.5 py-1.5 text-[11px] font-extrabold text-[#17143A] hover:bg-[#ff96d5]"
+                className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-[#FF7BCA] px-3 py-1.5 text-[11px] font-extrabold text-[#17143A] hover:bg-[#ff96d5]"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                Animated Motion SVG
+                Motion SVG
               </a>
             </div>
           </div>
