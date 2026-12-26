@@ -203,8 +203,12 @@ export interface CgProfile {
   full_name: string;
   plan_tier: PlanTier;
   credits_balance: number;
+  total_topup_inr?: number;
+  total_spent_inr?: number;
   reels_created_count: number;
   exports_count: number;
+  is_blocked?: boolean;
+  last_active_at?: string;
   created_at: string;
   updated_at: string;
 }
@@ -241,7 +245,11 @@ export interface CgUsageEvent {
     | 'mp4_download_unlock'
     | 'style_cloned'
     | 'plan_upgraded'
-    | 'wallet_topup';
+    | 'wallet_topup'
+    | 'admin_wallet_credit'
+    | 'admin_wallet_debit'
+    | 'upi_proof_submitted'
+    | 'upi_proof_rejected';
   credits_delta: number;
   description: string;
   created_at: string;
@@ -250,13 +258,35 @@ export interface CgUsageEvent {
 export interface CgPaymentProof {
   id: string;
   user_id: string;
+  user_email?: string;
+  user_name?: string;
   purpose: 'single_video_unlock' | 'wallet_topup';
+  pack_id?: string | null;
   amount_inr: number;
+  credit_amount_inr?: number;
   upi_id: string;
   utr_ref: string;
   project_id?: string | null;
+  project_title?: string;
   screenshot_name: string;
-  status: string;
+  screenshot_data_url?: string;
+  status: 'pending' | 'approved' | 'rejected' | 'verified_auto';
+  admin_note?: string;
+  unlock_token?: string | null;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
+  created_at: string;
+}
+
+export interface CgVideoUnlock {
+  id: string;
+  user_id: string;
+  project_id: string;
+  project_title: string;
+  amount_inr: number;
+  source: 'wallet' | 'upi_manual_approved' | 'admin_grant';
+  unlock_token: string;
+  proof_id?: string | null;
   created_at: string;
 }
 
@@ -351,19 +381,19 @@ export async function recordBusinessUsage(params: {
   incrementReels?: boolean;
   incrementExports?: boolean;
 }): Promise<{ profile?: CgProfile; error?: string }> {
-  const nextCredits = Math.max(0, params.currentProfile.credits_balance + params.creditsDelta);
   const nextReels =
     params.currentProfile.reels_created_count + (params.incrementReels ? 1 : 0);
   const nextExports =
     params.currentProfile.exports_count + (params.incrementExports ? 1 : 0);
 
+  const nowIso = new Date().toISOString();
   const { data, error } = await supabase
     .from('cg_profiles')
     .update({
-      credits_balance: nextCredits,
       reels_created_count: nextReels,
       exports_count: nextExports,
-      updated_at: new Date().toISOString(),
+      last_active_at: nowIso,
+      updated_at: nowIso,
     })
     .eq('id', params.userId)
     .select('*')
@@ -374,187 +404,265 @@ export async function recordBusinessUsage(params: {
   await supabase.from('cg_usage_events').insert({
     user_id: params.userId,
     event_type: params.eventType,
-    credits_delta: params.creditsDelta,
+    credits_delta: Math.min(0, params.creditsDelta),
     description: params.description,
   });
 
   return { profile: data as CgProfile };
 }
 
-export async function topUpWalletViaUpiProof(params: {
+/**
+ * Compresses an uploaded UPI payment screenshot image into a crisp JPEG data URL
+ * so the Owner Local Admin Panel can zoom/verify receipts reliably across deploys.
+ */
+export async function compressScreenshotToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const objUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const maxDim = 1080;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objUrl);
+          reject(new Error('Canvas context unavailable'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(objUrl);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      } catch (err) {
+        URL.revokeObjectURL(objUrl);
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      reject(new Error('Could not decode screenshot image'));
+    };
+    img.src = objUrl;
+  });
+}
+
+export async function submitWalletTopupProof(params: {
   userId: string;
-  currentProfile: CgProfile;
-  packId: WalletTopupPack['id'];
+  userEmail: string;
+  userName: string;
+  amountInr: number;
+  creditAmountInr: number;
+  packId?: WalletTopupPack['id'] | 'custom';
   utrRef: string;
   screenshotName: string;
-}): Promise<{ profile?: CgProfile; error?: string }> {
-  const pack = WALLET_TOPUP_PACKS.find((p) => p.id === params.packId) || WALLET_TOPUP_PACKS[0];
-  const nextBalance = params.currentProfile.credits_balance + pack.creditInr;
-
+  screenshotDataUrl: string;
+}): Promise<{ proof?: CgPaymentProof; error?: string; schemaMissing?: boolean }> {
   const { data, error } = await supabase
-    .from('cg_profiles')
-    .update({
-      plan_tier: 'pay_as_you_go',
-      credits_balance: nextBalance,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', params.userId)
-    .select('*')
-    .single();
-
-  if (error) return { error: error.message };
-
-  await Promise.all([
-    supabase.from('cg_payment_proofs').insert({
+    .from('cg_payment_proofs')
+    .insert({
       user_id: params.userId,
+      user_email: params.userEmail,
+      user_name: params.userName,
       purpose: 'wallet_topup',
-      amount_inr: pack.payInr,
+      pack_id: params.packId || 'custom',
+      amount_inr: Math.round(params.amountInr),
+      credit_amount_inr: Math.round(params.creditAmountInr),
       upi_id: OWNER_UPI_ID,
       utr_ref: params.utrRef.trim(),
       screenshot_name: params.screenshotName,
-      status: 'verified_auto',
-    }),
-    supabase.from('cg_usage_events').insert({
-      user_id: params.userId,
-      event_type: 'wallet_topup',
-      credits_delta: pack.creditInr,
-      description: `UPI Top-Up (${pack.name}: Paid ₹${pack.payInr}, Credited +₹${pack.creditInr})`,
-    }),
-  ]);
+      screenshot_data_url: params.screenshotDataUrl,
+      status: 'pending',
+    })
+    .select('*')
+    .single();
 
-  return { profile: data as CgProfile };
+  if (error) {
+    return { error: error.message, schemaMissing: isMissingSchemaError(error) };
+  }
+
+  await supabase.from('cg_usage_events').insert({
+    user_id: params.userId,
+    event_type: 'upi_proof_submitted',
+    credits_delta: 0,
+    description: `Submitted UPI Wallet Proof (Paid ₹${Math.round(params.amountInr)} → +₹${Math.round(
+      params.creditAmountInr
+    )} pending admin approval)`,
+  });
+
+  return { proof: data as CgPaymentProof };
 }
 
-export async function recordSingleVideoUpiProof(params: {
+export async function submitSingleVideoUpiProof(params: {
   userId: string;
+  userEmail: string;
+  userName: string;
   projectId: string;
   projectTitle: string;
   amountInr: number;
   utrRef: string;
   screenshotName: string;
-}): Promise<{ error?: string }> {
-  const { error } = await supabase.from('cg_payment_proofs').insert({
-    user_id: params.userId,
-    purpose: 'single_video_unlock',
-    amount_inr: params.amountInr,
-    upi_id: OWNER_UPI_ID,
-    utr_ref: params.utrRef.trim(),
-    project_id: params.projectId,
-    screenshot_name: params.screenshotName,
-    status: 'verified_auto',
-  });
-
-  if (!error) {
-    await supabase.from('cg_usage_events').insert({
+  screenshotDataUrl: string;
+}): Promise<{ proof?: CgPaymentProof; error?: string; schemaMissing?: boolean }> {
+  const { data, error } = await supabase
+    .from('cg_payment_proofs')
+    .insert({
       user_id: params.userId,
-      event_type: 'mp4_download_unlock',
-      credits_delta: -params.amountInr,
-      description: `UPI Unlock MP4 (${params.projectTitle} • ₹${params.amountInr})`,
-    });
+      user_email: params.userEmail,
+      user_name: params.userName,
+      purpose: 'single_video_unlock',
+      amount_inr: Math.round(params.amountInr),
+      credit_amount_inr: 0,
+      upi_id: OWNER_UPI_ID,
+      utr_ref: params.utrRef.trim(),
+      project_id: params.projectId,
+      project_title: params.projectTitle,
+      screenshot_name: params.screenshotName,
+      screenshot_data_url: params.screenshotDataUrl,
+      status: 'pending',
+    })
+    .select('*')
+    .single();
+
+  if (error) {
+    return { error: error.message, schemaMissing: isMissingSchemaError(error) };
   }
 
-  return { error: error?.message };
+  await supabase.from('cg_usage_events').insert({
+    user_id: params.userId,
+    event_type: 'upi_proof_submitted',
+    credits_delta: 0,
+    description: `Submitted UPI MP4 Proof (${params.projectTitle} • ₹${Math.round(
+      params.amountInr
+    )} pending approval)`,
+  });
+
+  return { proof: data as CgPaymentProof };
 }
 
+/**
+ * Atomic server-enforced wallet deduction in Postgres (`spend_wallet_for_video` RPC).
+ * Deducts the real duration-tiered INR amount from `cg_profiles.credits_balance`
+ * and mints a verified `cg_video_unlocks` receipt.
+ */
 export async function unlockDownloadViaWallet(params: {
   userId: string;
   currentProfile: CgProfile;
   projectId: string;
   projectTitle: string;
+  durationSec: number;
   amountInr: number;
 }): Promise<{ profile?: CgProfile; unlockToken?: string; error?: string }> {
-  if (params.currentProfile.credits_balance < params.amountInr) {
+  if (params.currentProfile.is_blocked) {
+    return { error: 'Account restricted from exports. Contact support.' };
+  }
+
+  const { data: rpcRes, error: rpcErr } = await supabase.rpc('spend_wallet_for_video', {
+    p_project_id: params.projectId,
+    p_project_title: params.projectTitle || 'ZingAI Reel',
+    p_duration_sec: Math.max(1, Number(params.durationSec || 0)),
+  });
+
+  if (rpcErr) {
     return {
-      error: `Insufficient wallet balance (₹${params.currentProfile.credits_balance} available, ₹${params.amountInr} needed).`,
+      error: isMissingSchemaError(rpcErr)
+        ? 'Updated wallet SQL migration is required in Supabase first.'
+        : rpcErr.message,
     };
   }
 
-  const nextBalance = params.currentProfile.credits_balance - params.amountInr;
-  const { data, error } = await supabase
+  const payload = rpcRes as {
+    ok?: boolean;
+    error?: string;
+    unlock_token?: string;
+    new_balance?: number;
+  } | null;
+
+  if (!payload?.ok || !payload.unlock_token) {
+    return { error: payload?.error || 'Could not deduct wallet balance for video unlock.' };
+  }
+
+  const { data: freshProfile } = await supabase
     .from('cg_profiles')
-    .update({
-      credits_balance: nextBalance,
-      updated_at: new Date().toISOString(),
-    })
+    .select('*')
     .eq('id', params.userId)
+    .maybeSingle();
+
+  return {
+    profile: (freshProfile as CgProfile) || {
+      ...params.currentProfile,
+      credits_balance: payload.new_balance ?? params.currentProfile.credits_balance,
+    },
+    unlockToken: payload.unlock_token,
+  };
+}
+
+export async function fetchPaymentProofStatus(proofId: string): Promise<CgPaymentProof | null> {
+  const { data, error } = await supabase
+    .from('cg_payment_proofs')
     .select('*')
-    .single();
+    .eq('id', proofId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data as CgPaymentProof;
+}
 
-  if (error) return { error: error.message };
+export async function fetchMyPaymentProofs(userId: string): Promise<CgPaymentProof[]> {
+  const { data, error } = await supabase
+    .from('cg_payment_proofs')
+    .select(
+      'id, user_id, purpose, pack_id, amount_inr, credit_amount_inr, upi_id, utr_ref, project_id, project_title, screenshot_name, status, admin_note, unlock_token, reviewed_at, created_at'
+    )
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(25);
+  if (error || !data) return [];
+  return data as CgPaymentProof[];
+}
 
-  await supabase.from('cg_usage_events').insert({
-    user_id: params.userId,
-    event_type: 'mp4_download_unlock',
-    credits_delta: -params.amountInr,
-    description: `Wallet Unlock MP4 (${params.projectTitle} • ₹${params.amountInr})`,
-  });
+export async function fetchVideoUnlockForProject(
+  userId: string,
+  projectId: string
+): Promise<CgVideoUnlock | null> {
+  const { data, error } = await supabase
+    .from('cg_video_unlocks')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('project_id', projectId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!error && data) return data as CgVideoUnlock;
 
-  try {
-    const tokenRes = await fetch(apiUrl('/api/payments/wallet-unlock'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        projectId: params.projectId,
-        amountInr: params.amountInr,
-        userId: params.userId,
-      }),
-    });
-    const tokenData = await tokenRes.json();
-    if (!tokenRes.ok || !tokenData.receiptId) {
-      return { profile: data as CgProfile, error: tokenData.error || 'Wallet receipt failed' };
-    }
-    return { profile: data as CgProfile, unlockToken: tokenData.receiptId };
-  } catch (err) {
+  // Fallback check if approved proof exists with unlock_token
+  const { data: proof } = await supabase
+    .from('cg_payment_proofs')
+    .select('id, user_id, project_id, project_title, amount_inr, unlock_token, created_at')
+    .eq('user_id', userId)
+    .eq('project_id', projectId)
+    .eq('status', 'approved')
+    .not('unlock_token', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (proof?.unlock_token) {
     return {
-      profile: data as CgProfile,
-      error: err instanceof Error ? err.message : 'Server unlock request failed',
+      id: proof.id,
+      user_id: proof.user_id,
+      project_id: proof.project_id || projectId,
+      project_title: proof.project_title || 'ZingAI Reel',
+      amount_inr: proof.amount_inr,
+      source: 'upi_manual_approved',
+      unlock_token: proof.unlock_token,
+      proof_id: proof.id,
+      created_at: proof.created_at,
     };
   }
-}
-
-export async function topUpWalletBalance(
-  userId: string,
-  currentProfile: CgProfile,
-  packId: WalletTopupPack['id']
-): Promise<{ profile?: CgProfile; error?: string }> {
-  return topUpWalletViaUpiProof({
-    userId,
-    currentProfile,
-    packId,
-    utrRef: 'MANUAL_PACK',
-    screenshotName: 'direct_topup.png',
-  });
-}
-
-export async function upgradePlanTier(
-  userId: string,
-  currentProfile: CgProfile,
-  planTier: PlanTier
-): Promise<{ profile?: CgProfile; error?: string }> {
-  const plan = SAAS_PLANS.find((p) => p.id === planTier) || SAAS_PLANS[0];
-  const nextCredits = Math.max(currentProfile.credits_balance, plan.monthlyCredits);
-
-  const { data, error } = await supabase
-    .from('cg_profiles')
-    .update({
-      plan_tier: planTier,
-      credits_balance: nextCredits,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', userId)
-    .select('*')
-    .single();
-
-  if (error) return { error: error.message };
-
-  await supabase.from('cg_usage_events').insert({
-    user_id: userId,
-    event_type: 'plan_upgraded',
-    credits_delta: nextCredits - currentProfile.credits_balance,
-    description: `Activated ${plan.name} (Wallet ₹${nextCredits})`,
-  });
-
-  return { profile: data as CgProfile };
+  return null;
 }
 
 export async function logReelMetadataToSupabase(
@@ -602,9 +710,11 @@ export async function fetchDashboardData(userId: string): Promise<{
   projectLogs: CgProjectLog[];
   stylePresets: CgStylePreset[];
   usageEvents: CgUsageEvent[];
+  paymentProofs: CgPaymentProof[];
+  videoUnlocks: CgVideoUnlock[];
   schemaMissing: boolean;
 }> {
-  const [logsRes, stylesRes, eventsRes] = await Promise.all([
+  const [logsRes, stylesRes, eventsRes, proofsRes, unlocksRes] = await Promise.all([
     supabase
       .from('cg_project_logs')
       .select('*')
@@ -622,18 +732,36 @@ export async function fetchDashboardData(userId: string): Promise<{
       .select('*')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
-      .limit(15),
+      .limit(25),
+    supabase
+      .from('cg_payment_proofs')
+      .select(
+        'id, user_id, purpose, pack_id, amount_inr, credit_amount_inr, upi_id, utr_ref, project_id, project_title, screenshot_name, status, admin_note, unlock_token, reviewed_at, created_at'
+      )
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(20),
+    supabase
+      .from('cg_video_unlocks')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(20),
   ]);
 
   const schemaMissing =
     isMissingSchemaError(logsRes.error) ||
     isMissingSchemaError(stylesRes.error) ||
-    isMissingSchemaError(eventsRes.error);
+    isMissingSchemaError(eventsRes.error) ||
+    isMissingSchemaError(proofsRes.error) ||
+    isMissingSchemaError(unlocksRes.error);
 
   return {
     projectLogs: (logsRes.data as CgProjectLog[]) || [],
     stylePresets: (stylesRes.data as CgStylePreset[]) || [],
     usageEvents: (eventsRes.data as CgUsageEvent[]) || [],
+    paymentProofs: (proofsRes.data as CgPaymentProof[]) || [],
+    videoUnlocks: (unlocksRes.data as CgVideoUnlock[]) || [],
     schemaMissing,
   };
 }

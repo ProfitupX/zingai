@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Save,
   Settings,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Undo2,
@@ -48,6 +49,7 @@ import {
   saveLocalVideoBlob,
 } from './lib/localMediaStore';
 import {
+  fetchVideoUnlockForProject,
   getVideoPriceQuote,
   logReelMetadataToSupabase,
   recordBusinessUsage,
@@ -60,6 +62,9 @@ import { LandingPage, SaasRoute } from './pages/LandingPage';
 import { PricingPage } from './pages/PricingPage';
 const PromoMakerPage = React.lazy(() =>
   import('./pages/PromoMakerPage').then((m) => ({ default: m.PromoMakerPage }))
+);
+const AdminPanelPage = React.lazy(() =>
+  import('./pages/AdminPanelPage').then((m) => ({ default: m.AdminPanelPage }))
 );
 import { SettingsPage } from './pages/SettingsPage';
 import { ReelComposition } from './remotion/ReelComposition';
@@ -88,6 +93,7 @@ const HASH_TO_ROUTE: Record<string, SaasRoute> = {
   '#/big-video': 'big_video',
   '#/settings': 'settings',
   '#/promo-maker': 'promo_maker',
+  '#/admin': 'admin',
 };
 
 const ROUTE_TO_HASH: Record<SaasRoute, string> = {
@@ -101,6 +107,7 @@ const ROUTE_TO_HASH: Record<SaasRoute, string> = {
   big_video: '#/big-video',
   settings: '#/settings',
   promo_maker: '#/promo-maker',
+  admin: '#/admin',
 };
 
 function createDemoProject(style: StyleDNA, languageId: string): ReelProject {
@@ -283,6 +290,21 @@ export function App() {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  // Automatically restore unlock status in SaaS mode once Admin approves a proof or wallet unlock exists
+  useEffect(() => {
+    if (!IS_SAAS_PRODUCTION || !user || !project?.id || project.paidUnlockToken) return;
+    let active = true;
+    fetchVideoUnlockForProject(user.id, project.id).then((unlock) => {
+      if (!active || !unlock?.unlock_token) return;
+      setProject((prev) =>
+        prev && prev.id === project.id ? { ...prev, paidUnlockToken: unlock.unlock_token } : prev
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id, project?.id, project?.paidUnlockToken, route]);
 
   const switchPage = (next: SaasRoute) => {
     setRoute(next);
@@ -823,18 +845,32 @@ export function App() {
                 </button>
               )}
               {IS_OWNER_LOCAL_MODE && (
-                <button
-                  type="button"
-                  onClick={() => switchPage('promo_maker')}
-                  className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-bold transition cursor-pointer ${
-                    route === 'promo_maker'
-                      ? 'bg-[#FF7BCA] text-[#17143A]'
-                      : 'text-[#FF7BCA] hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Promo Maker
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => switchPage('promo_maker')}
+                    className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-bold transition cursor-pointer ${
+                      route === 'promo_maker'
+                        ? 'bg-[#FF7BCA] text-[#17143A]'
+                        : 'text-[#FF7BCA] hover:text-white'
+                    }`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Promo Maker
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchPage('admin')}
+                    className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-bold transition cursor-pointer ${
+                      route === 'admin'
+                        ? 'bg-[#BFFF0A] text-[#17143A]'
+                        : 'text-[#BFFF0A] hover:text-white'
+                    }`}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Admin
+                  </button>
+                </>
               )}
             </nav>
           </div>
@@ -1011,7 +1047,10 @@ export function App() {
                       ]
                     : []),
                   ...(IS_OWNER_LOCAL_MODE
-                    ? [{ id: 'promo_maker', label: 'ZingAI Promo Maker' }]
+                    ? [
+                        { id: 'promo_maker', label: 'ZingAI Promo Maker' },
+                        { id: 'admin', label: 'Owner Admin Panel' },
+                      ]
                     : []),
                 ] as { id: SaasRoute; label: string }[]
               ).map((item) => (
@@ -1102,6 +1141,14 @@ export function App() {
         IS_OWNER_LOCAL_MODE ? (
           <React.Suspense fallback={null}>
             <PromoMakerPage currentStudioProject={project} />
+          </React.Suspense>
+        ) : (
+          <LandingPage isSignedIn={Boolean(user)} onNavigate={switchPage} />
+        )
+      ) : route === 'admin' ? (
+        IS_OWNER_LOCAL_MODE ? (
+          <React.Suspense fallback={null}>
+            <AdminPanelPage onNavigate={switchPage} />
           </React.Suspense>
         ) : (
           <LandingPage isSignedIn={Boolean(user)} onNavigate={switchPage} />
@@ -1737,6 +1784,7 @@ export function App() {
             getVideoPriceQuote(project.sourceDurationSec || project.durationSec).priceInr
           } (${getVideoPriceQuote(project.sourceDurationSec || project.durationSec).rangeLabel})`}
           amountInr={getVideoPriceQuote(project.sourceDurationSec || project.durationSec).priceInr}
+          durationSec={project.sourceDurationSec || project.durationSec}
           projectId={project.id}
           projectTitle={project.title}
           onClose={() => setShowUpiModal(false)}

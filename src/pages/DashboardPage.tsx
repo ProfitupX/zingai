@@ -2,6 +2,8 @@ import {
   Activity,
   ArrowRight,
   Check,
+  CheckCircle2,
+  Clock,
   Copy,
   Database,
   Film,
@@ -11,6 +13,7 @@ import {
   Sparkles,
   Trash2,
   Wallet,
+  XCircle,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { VarenButton } from '../components/VarenMotifs';
@@ -23,6 +26,7 @@ import {
 } from '../lib/localMediaStore';
 import {
   CAPTIONGLOW_SETUP_SQL,
+  CgPaymentProof,
   CgProjectLog,
   CgStylePreset,
   CgUsageEvent,
@@ -55,6 +59,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [projectLogs, setProjectLogs] = useState<CgProjectLog[]>([]);
   const [stylePresets, setStylePresets] = useState<CgStylePreset[]>([]);
   const [usageEvents, setUsageEvents] = useState<CgUsageEvent[]>([]);
+  const [paymentProofs, setPaymentProofs] = useState<CgPaymentProof[]>([]);
   const [localProjects, setLocalProjects] = useState<LocalProjectSnapshot[]>([]);
   const [deviceStats, setDeviceStats] = useState({
     videoCount: 0,
@@ -72,6 +77,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setProjectLogs(dash.projectLogs);
       setStylePresets(dash.stylePresets);
       setUsageEvents(dash.usageEvents);
+      setPaymentProofs(dash.paymentProofs);
       setMissingTables(schemaMissing || dash.schemaMissing);
     }
   };
@@ -344,6 +350,74 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-[26px] border-2 border-[#17143A] bg-white p-5 sm:p-6 shadow-[5px_5px_0px_#17143A] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-varen-display text-2xl flex items-center gap-2 uppercase">
+                  <Wallet className="h-5 w-5 text-[#5546FF]" />
+                  My UPI Payment Approvals ({paymentProofs.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await refreshProfile();
+                    await loadAll();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#F4F2FF] px-2.5 py-1 text-[10px] font-extrabold hover:bg-[#BFFF0A] cursor-pointer"
+                >
+                  <RefreshCw className="h-3 w-3" /> Refresh
+                </button>
+              </div>
+              {paymentProofs.length === 0 ? (
+                <p className="text-xs font-medium text-[#17143A]/65">
+                  UPI screenshots uploaded for Wallet Top-Up or Video Unlock appear here with live approval status.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {paymentProofs.map((proof) => (
+                    <div
+                      key={proof.id}
+                      className="rounded-xl border border-[#17143A]/15 bg-[#F4F2FF] px-3 py-2 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold truncate">
+                          {proof.purpose === 'wallet_topup'
+                            ? `Wallet Top-Up ₹${proof.amount_inr}`
+                            : `Reel Unlock • ${proof.project_title || 'Video'} (₹${proof.amount_inr})`}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border border-[#17143A] px-2 py-0.5 text-[10px] font-black uppercase shrink-0 ${
+                            proof.status === 'approved' || proof.status === 'verified_auto'
+                              ? 'bg-[#BFFF0A] text-[#17143A]'
+                              : proof.status === 'rejected'
+                                ? 'bg-[#FF5A3C] text-white'
+                                : 'bg-[#FFD426] text-[#17143A]'
+                          }`}
+                        >
+                          {proof.status === 'approved' || proof.status === 'verified_auto' ? (
+                            <CheckCircle2 className="h-3 w-3" />
+                          ) : proof.status === 'rejected' ? (
+                            <XCircle className="h-3 w-3" />
+                          ) : (
+                            <Clock className="h-3 w-3" />
+                          )}
+                          {proof.status === 'verified_auto' ? 'Approved' : proof.status}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-semibold text-[#17143A]/65">
+                        <span>{proof.utr_ref ? `UTR: ${proof.utr_ref}` : proof.screenshot_name}</span>
+                        <span>{new Date(proof.created_at).toLocaleDateString()}</span>
+                      </div>
+                      {proof.admin_note && proof.status !== 'pending' && (
+                        <div className="text-[10px] font-bold text-[#5546FF]">
+                          Note: {proof.admin_note}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

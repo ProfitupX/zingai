@@ -27,7 +27,13 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
     }
   });
   const [calcSeconds, setCalcSeconds] = useState<number>(30);
-  const [activeTopupPack, setActiveTopupPack] = useState<WalletTopupPack | null>(null);
+  const [activeTopup, setActiveTopup] = useState<{
+    id: WalletTopupPack['id'] | 'custom';
+    name: string;
+    payInr: number;
+    creditInr: number;
+  } | null>(null);
+  const [customTopupInr, setCustomTopupInr] = useState<number>(100);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const quote = getVideoPriceQuote(calcSeconds);
@@ -38,7 +44,27 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
       return;
     }
     setStatusMsg(null);
-    setActiveTopupPack(pack);
+    setActiveTopup({
+      id: pack.id,
+      name: pack.name,
+      payInr: pack.payInr,
+      creditInr: pack.creditInr,
+    });
+  };
+
+  const handleOpenCustomTopup = () => {
+    if (!user || !profile) {
+      onNavigate('signup');
+      return;
+    }
+    const safeAmt = Math.max(29, Math.min(25000, Math.round(Number(customTopupInr) || 100)));
+    setStatusMsg(null);
+    setActiveTopup({
+      id: 'custom',
+      name: 'Custom Wallet Recharge',
+      payInr: safeAmt,
+      creditInr: safeAmt,
+    });
   };
 
   return (
@@ -276,6 +302,49 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
               </div>
             ))}
           </div>
+
+          {/* Custom Real Wallet Recharge Amount */}
+          <div className="rounded-[24px] border-2 border-[#17143A] bg-white p-5 sm:p-6 shadow-[5px_5px_0px_#17143A] flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#5546FF]">
+                Custom Wallet Amount (Min ₹29)
+              </span>
+              <h3 className="font-varen-display text-xl sm:text-2xl">
+                OR LOAD ANY CUSTOM REAL AMOUNT INTO YOUR WALLET
+              </h3>
+              <p className="text-xs font-semibold text-[#17143A]/75">
+                Credits unlock after manual UPI verification on <strong>{OWNER_UPI_ID}</strong>, then let you download Reels with 1 click anytime.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {[100, 300, 500].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setCustomTopupInr(preset)}
+                  className={`rounded-full border-2 border-[#17143A] px-3 py-1.5 text-xs font-black cursor-pointer ${
+                    customTopupInr === preset ? 'bg-[#BFFF0A]' : 'bg-[#F4F2FF] hover:bg-[#C9C4FF]'
+                  }`}
+                >
+                  ₹{preset}
+                </button>
+              ))}
+              <div className="inline-flex items-center rounded-full border-2 border-[#17143A] bg-[#F4F2FF] px-3 py-1">
+                <span className="text-xs font-black mr-1">₹</span>
+                <input
+                  type="number"
+                  min={29}
+                  max={25000}
+                  value={customTopupInr}
+                  onChange={(e) => setCustomTopupInr(Number(e.target.value))}
+                  className="w-20 bg-transparent text-xs font-black focus:outline-none"
+                />
+              </div>
+              <VarenButton variant="dark" size="sm" onClick={handleOpenCustomTopup}>
+                {user ? `Add ₹${Math.max(29, Math.round(customTopupInr || 100))} →` : 'Sign Up'}
+              </VarenButton>
+            </div>
+          </div>
         </div>
 
         {/* Local Storage & Global Clarity Callout */}
@@ -298,19 +367,28 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
         </div>
       </div>
 
-      {activeTopupPack && (
+      {activeTopup && (
         <UpiPaymentModal
           purpose="wallet_topup"
-          title={`Top Up ${activeTopupPack.name}`}
-          subtitle={`Pay ₹${activeTopupPack.payInr} to get ₹${activeTopupPack.creditInr} wallet credit for instant 1-click MP4 downloads.`}
-          amountInr={activeTopupPack.payInr}
-          topupPackId={activeTopupPack.id}
-          onClose={() => setActiveTopupPack(null)}
-          onUnlocked={(_token, updatedProf) => {
-            setActiveTopupPack(null);
+          title={`Top Up ${activeTopup.name}`}
+          subtitle={`Pay ₹${activeTopup.payInr} to get ₹${activeTopup.creditInr} wallet credit after admin verification.`}
+          amountInr={activeTopup.payInr}
+          creditAmountInr={activeTopup.creditInr}
+          topupPackId={activeTopup.id}
+          onClose={() => setActiveTopup(null)}
+          onSubmittedPending={(proof) => {
             setStatusMsg(
-              `UPI Proof Verified! Wallet credited — Available Balance: ₹${
-                updatedProf?.credits_balance ?? (profile?.credits_balance || 0) + activeTopupPack.creditInr
+              `Submitted ₹${proof.amount_inr} UPI payment proof (Ref #${proof.id.slice(
+                0,
+                8
+              )}) — waiting for Admin approval. Live status visible in Dashboard.`
+            );
+          }}
+          onUnlocked={(_token, updatedProf) => {
+            setActiveTopup(null);
+            setStatusMsg(
+              `Wallet Top-Up Approved! Available Balance: ₹${
+                updatedProf?.credits_balance ?? profile?.credits_balance ?? 0
               }.`
             );
           }}

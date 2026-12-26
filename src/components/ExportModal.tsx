@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Loader2, X } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { apiUrl } from '../lib/apiClient';
 import { ReelProject } from '../types/timeline';
 
@@ -21,6 +22,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onClose,
   onExportDone,
 }) => {
+  const { session } = useAuth();
   const [jobId, setJobId] = useState<string | null>(null);
   const [renderState, setRenderState] = useState<RenderState>({
     status: 'queued',
@@ -33,9 +35,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
     async function startRender() {
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (session?.access_token) {
+          headers.Authorization = `Bearer ${session.access_token}`;
+        }
         const res = await fetch(apiUrl('/api/render'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ project }),
         });
         const data = await res.json();

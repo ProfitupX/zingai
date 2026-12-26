@@ -34,7 +34,8 @@ export type SaasRoute =
   | 'studio'
   | 'big_video'
   | 'settings'
-  | 'promo_maker';
+  | 'promo_maker'
+  | 'admin';
 
 interface LandingPageProps {
   isSignedIn: boolean;

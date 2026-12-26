@@ -41,6 +41,15 @@ import {
   renderReelToMp4,
 } from './remotionRenderer';
 import { extractStyleFromReferenceVideo } from './styleExtractor';
+import {
+  adminAdjustUserWallet,
+  adminApprovePaymentProof,
+  adminRejectPaymentProof,
+  adminSetUserBlocked,
+  getAdminConnectionStatus,
+  getAdminDashboardOverview,
+  verifyUserVideoUnlockToken,
+} from './supabaseAdmin';
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -470,7 +479,8 @@ app.post('/api/reanalyze', async (req, res) => {
 });
 
 /**
- * Submit UPI payment proof screenshot (`8098824262@paytm`) to unlock video download or credit wallet
+ * Validate uploaded UPI payment screenshot proof (`8098824262@paytm`).
+ * Stored in Supabase `cg_payment_proofs` with `status = 'pending'` until Owner Local Admin approves.
  */
 app.post('/api/payments/submit-proof', upload.single('screenshot'), (req, res) => {
   const srcPath = req.file?.path;
@@ -482,7 +492,7 @@ app.post('/api/payments/submit-proof', upload.single('screenshot'), (req, res) =
 
     const mime = (req.file.mimetype || '').toLowerCase();
     const fileSize = fs.statSync(srcPath).size;
-    if (!mime.startsWith('image/') || fileSize < 3000) {
+    if (!mime.startsWith('image/') || fileSize < 2000) {
       fs.unlink(srcPath, () => {});
       res.status(400).json({
         error: 'Please upload a valid UPI payment screenshot image (PNG/JPG/WebP)',
@@ -493,7 +503,7 @@ app.post('/api/payments/submit-proof', upload.single('screenshot'), (req, res) =
     const amountInr = Number(req.body.amountInr || 0);
     if (!Number.isFinite(amountInr) || amountInr < 29) {
       fs.unlink(srcPath, () => {});
-      res.status(400).json({ error: 'Invalid payment amount' });
+      res.status(400).json({ error: 'Invalid payment amount (minimum ₹29)' });
       return;
     }
 
@@ -510,7 +520,7 @@ app.post('/api/payments/submit-proof', upload.single('screenshot'), (req, res) =
     const archivedPath = path.join(PAYMENT_PROOFS_DIR, archivedName);
     fs.renameSync(srcPath, archivedPath);
 
-    const receiptId = `pay_${uuidv4().replace(/-/g, '').slice(0, 14)}`;
+    const receiptId = `pending_${uuidv4().replace(/-/g, '').slice(0, 14)}`;
     writeReceiptRecord({
       receiptId,
       purpose,
@@ -523,7 +533,7 @@ app.post('/api/payments/submit-proof', upload.single('screenshot'), (req, res) =
 
     res.json({
       ok: true,
-      receiptId,
+      status: 'pending',
       screenshotName: archivedName,
       amountInr: Math.round(amountInr),
       purpose,
@@ -532,35 +542,12 @@ app.post('/api/payments/submit-proof', upload.single('screenshot'), (req, res) =
     if (srcPath) fs.unlink(srcPath, () => {});
     console.error('Payment proof error:', err);
     res.status(500).json({
-      error: err instanceof Error ? err.message : 'Failed to verify payment screenshot',
+      error: err instanceof Error ? err.message : 'Failed to store payment screenshot',
     });
   }
 });
 
-/**
- * Issue download unlock receipt when user pays directly from verified Wallet balance
- */
-app.post('/api/payments/wallet-unlock', (req, res) => {
-  const { projectId, amountInr } = req.body as {
-    projectId?: string;
-    amountInr?: number;
-  };
-  if (!projectId || !Number.isFinite(Number(amountInr)) || Number(amountInr) < 29) {
-    res.status(400).json({ error: 'Valid projectId and amountInr required' });
-    return;
-  }
-  const receiptId = `wal_${uuidv4().replace(/-/g, '').slice(0, 14)}`;
-  writeReceiptRecord({
-    receiptId,
-    purpose: 'wallet_debit',
-    amountInr: Math.round(Number(amountInr)),
-    projectId,
-    createdAt: new Date().toISOString(),
-  });
-  res.json({ ok: true, receiptId });
-});
-
-app.post('/api/render', (req, res) => {
+app.post('/api/render', async (req, res) => {
   const { project, exportToFolder, exportFileName } = req.body as {
     project?: ReelProject;
     exportToFolder?: string;
@@ -571,15 +558,42 @@ app.post('/api/render', (req, res) => {
     return;
   }
 
-  // Strict SaaS Download Lock: MP4 render & download only permitted after payment unlock (or Local Owner Mode)
+  // Strict SaaS Download Lock: MP4 render requires verified Supabase unlock receipt (wallet or manual admin approval)
   if (!IS_LOCAL_SERVER) {
-    const token = project.paidUnlockToken || '';
-    const map = readReceiptMap();
-    const rec = token ? map[token] : undefined;
-    if (!rec || (rec.projectId && rec.projectId !== project.id)) {
-      res.status(402).json({
+    try {
+      let effectiveDurationSec = Number(project.sourceDurationSec || project.durationSec || 0);
+      if (project.sourceVideoPath && fs.existsSync(project.sourceVideoPath)) {
+        try {
+          const probed = await probeVideo(project.sourceVideoPath);
+          effectiveDurationSec = Math.max(effectiveDurationSec, probed.durationSec);
+        } catch {
+          // keep client reported duration if file unavailable
+        }
+      }
+
+      const authHeader =
+        typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+      const verification = await verifyUserVideoUnlockToken({
+        jwt: authHeader,
+        projectId: project.id,
+        unlockToken: project.paidUnlockToken,
+        durationSec: effectiveDurationSec,
+      });
+
+      if (!verification.ok) {
+        res.status(402).json({
+          error:
+            verification.error ||
+            'Download locked: Complete UPI payment (8098824262@paytm) & wait for admin approval, or unlock via Wallet.',
+        });
+        return;
+      }
+    } catch (verifyErr) {
+      res.status(500).json({
         error:
-          'Download locked: Complete UPI payment (8098824262@paytm) with screenshot proof or Wallet unlock before exporting MP4.',
+          verifyErr instanceof Error
+            ? verifyErr.message
+            : 'Failed to verify payment unlock status',
       });
       return;
     }
@@ -991,6 +1005,99 @@ app.post('/api/promo/render-logo', (req, res) => {
   });
 
   res.json({ jobId, outputUrl: `/renders/${outputFilename}` });
+});
+
+// ======================== OWNER LOCAL: ADMIN PAYMENTS, WALLETS & USERS API ========================
+
+app.use('/api/admin', (_req, res, next) => {
+  if (!IS_LOCAL_SERVER) {
+    res.status(403).json({ error: 'Owner Admin Panel is restricted to Owner Local Mode only.' });
+    return;
+  }
+  next();
+});
+
+app.get('/api/admin/status', async (_req, res) => {
+  const status = await getAdminConnectionStatus();
+  res.json(status);
+});
+
+app.get('/api/admin/overview', async (_req, res) => {
+  try {
+    const overview = await getAdminDashboardOverview();
+    res.json(overview);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to load admin overview',
+    });
+  }
+});
+
+app.post('/api/admin/proofs/:id/approve', async (req, res) => {
+  try {
+    const { adminNote, approvedCreditInr, reviewedBy } = req.body as {
+      adminNote?: string;
+      approvedCreditInr?: number;
+      reviewedBy?: string;
+    };
+    const updated = await adminApprovePaymentProof(req.params.id, {
+      adminNote,
+      approvedCreditInr,
+      reviewedBy,
+    });
+    res.json({ ok: true, proof: updated });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to approve payment proof',
+    });
+  }
+});
+
+app.post('/api/admin/proofs/:id/reject', async (req, res) => {
+  try {
+    const { adminNote, reviewedBy } = req.body as { adminNote?: string; reviewedBy?: string };
+    const updated = await adminRejectPaymentProof(req.params.id, {
+      adminNote: adminNote || 'Screenshot unclear / payment not received',
+      reviewedBy,
+    });
+    res.json({ ok: true, proof: updated });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to reject payment proof',
+    });
+  }
+});
+
+app.post('/api/admin/users/:id/wallet', async (req, res) => {
+  try {
+    const { action, amountInr, note } = req.body as {
+      action?: 'credit' | 'debit';
+      amountInr?: number;
+      note?: string;
+    };
+    const user = await adminAdjustUserWallet(req.params.id, {
+      action: action === 'debit' ? 'debit' : 'credit',
+      amountInr: Number(amountInr || 0),
+      note: note || '',
+    });
+    res.json({ ok: true, user });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to adjust wallet balance',
+    });
+  }
+});
+
+app.post('/api/admin/users/:id/block', async (req, res) => {
+  try {
+    const { isBlocked } = req.body as { isBlocked?: boolean };
+    const user = await adminSetUserBlocked(req.params.id, Boolean(isBlocked));
+    res.json({ ok: true, user });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to update user block status',
+    });
+  }
 });
 
 app.use('/api', (_req, res) => {
