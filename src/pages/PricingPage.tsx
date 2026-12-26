@@ -4,10 +4,7 @@ import { UpiPaymentModal } from '../components/UpiPaymentModal';
 import { VarenButton, VarenScallopBadge, VarenTickerBand } from '../components/VarenMotifs';
 import { useAuth } from '../context/AuthContext';
 import {
-  OWNER_UPI_ID,
   VIDEO_DURATION_TIERS,
-  WALLET_TOPUP_PACKS,
-  WalletTopupPack,
   getVideoPriceQuote,
 } from '../lib/saasService';
 import { SaasRoute } from './LandingPage';
@@ -28,8 +25,6 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
   });
   const [calcSeconds, setCalcSeconds] = useState<number>(30);
   const [activeTopup, setActiveTopup] = useState<{
-    id: WalletTopupPack['id'] | 'custom';
-    name: string;
     payInr: number;
     creditInr: number;
   } | null>(null);
@@ -37,20 +32,6 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const quote = getVideoPriceQuote(calcSeconds);
-
-  const handleOpenTopup = (pack: WalletTopupPack) => {
-    if (!user || !profile) {
-      onNavigate('signup');
-      return;
-    }
-    setStatusMsg(null);
-    setActiveTopup({
-      id: pack.id,
-      name: pack.name,
-      payInr: pack.payInr,
-      creditInr: pack.creditInr,
-    });
-  };
 
   const handleOpenCustomTopup = () => {
     if (!user || !profile) {
@@ -60,8 +41,6 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
     const safeAmt = Math.max(29, Math.min(25000, Math.round(Number(customTopupInr) || 100)));
     setStatusMsg(null);
     setActiveTopup({
-      id: 'custom',
-      name: 'Custom Wallet Recharge',
       payInr: safeAmt,
       creditInr: safeAmt,
     });
@@ -80,8 +59,8 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
             TRANSPARENT RAW-LENGTH PRICING
           </h1>
           <p className="mx-auto max-w-2xl text-sm sm:text-base text-white/85 font-medium">
-            Upload raw clips up to <strong>60 seconds</strong>, preview your AI-cleaned &amp; edited Reel <strong>100% free</strong>, and pay via{' '}
-            <strong>India UPI ({OWNER_UPI_ID}) or Wallet</strong> only when downloading full 1080p MP4!
+            Upload clips up to <strong>60 seconds</strong>, preview your edited Reel <strong>100% free</strong>, and pay via{' '}
+            <strong>UPI or Creator Wallet</strong> only when exporting 1080p MP4.
           </p>
 
           {/* Currency Switcher */}
@@ -251,99 +230,53 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
           })}
         </div>
 
-        {/* Optional Creator Wallet Top-Up Packs (Never Expire) */}
-        <div className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-            <div>
+        {/* Custom Real Wallet Recharge Amount */}
+        <div className="rounded-[26px] border-2 border-[#17143A] bg-white p-5 sm:p-7 shadow-[5px_5px_0px_#17143A] flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#5546FF]">
-                <Wallet className="w-4 h-4" /> Creator Wallet Top-Up (Credits Never Expire)
+                <Wallet className="w-4 h-4" /> Creator Wallet Recharge
               </span>
-              <h2 className="font-varen-display text-3xl sm:text-4xl mt-1">
-                RECHARGE ONCE, EDIT ANYTIME
-              </h2>
+              {profile && (
+                <span className="rounded-full border border-[#17143A] bg-[#BFFF0A] px-3 py-0.5 text-[11px] font-black">
+                  Current Balance: ₹{profile.credits_balance}
+                </span>
+              )}
             </div>
-            {profile && (
-              <div className="inline-flex items-center gap-2 rounded-full border-2 border-[#17143A] bg-[#BFFF0A] px-4 py-1.5 text-xs font-black shadow-[3px_3px_0px_#17143A]">
-                Current Wallet: ₹{profile.credits_balance}
-              </div>
-            )}
+            <h2 className="font-varen-display text-2xl sm:text-3xl">
+              ADD CUSTOM AMOUNT TO YOUR WALLET (MIN ₹29)
+            </h2>
+            <p className="text-xs font-semibold text-[#17143A]/75">
+              Top up any amount via UPI apps (GPay, PhonePe, Paytm) to unlock 1-click MP4 downloads anytime. Credits never expire.
+            </p>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {WALLET_TOPUP_PACKS.map((pack) => (
-              <div
-                key={pack.id}
-                className="rounded-[24px] border-2 border-[#17143A] bg-white p-5 sm:p-6 shadow-[5px_5px_0px_#17143A] flex flex-col justify-between gap-4"
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {[100, 300, 500].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setCustomTopupInr(preset)}
+                className={`rounded-full border-2 border-[#17143A] px-3.5 py-2 text-xs font-black cursor-pointer ${
+                  customTopupInr === preset ? 'bg-[#BFFF0A]' : 'bg-[#F4F2FF] hover:bg-[#C9C4FF]'
+                }`}
               >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-varen-display text-xl">{pack.name}</span>
-                    <span className="rounded-full bg-[#C9C4FF] border border-[#17143A] px-2.5 py-0.5 text-[10px] font-extrabold uppercase">
-                      {pack.badge}
-                    </span>
-                  </div>
-                  <div className="font-varen-display text-4xl text-[#5546FF]">
-                    {currency === 'INR' ? `₹${pack.payInr}` : `$${pack.payUsd.toFixed(2)}`}
-                  </div>
-                  <p className="text-xs font-bold text-[#17143A]/75">
-                    Pay ₹{pack.payInr} via UPI → Adds <span className="text-[#17143A]">₹{pack.creditInr}</span> wallet balance (
-                    {pack.approxReels})
-                  </p>
-                </div>
-
-                <VarenButton
-                  variant="lime"
-                  size="sm"
-                  onClick={() => handleOpenTopup(pack)}
-                  className="w-full"
-                >
-                  {user ? `Pay ₹${pack.payInr} via UPI QR / App` : 'Sign Up to Top Up'}
-                </VarenButton>
-              </div>
+                ₹{preset}
+              </button>
             ))}
-          </div>
-
-          {/* Custom Real Wallet Recharge Amount */}
-          <div className="rounded-[24px] border-2 border-[#17143A] bg-white p-5 sm:p-6 shadow-[5px_5px_0px_#17143A] flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#5546FF]">
-                Custom Wallet Amount (Min ₹29)
-              </span>
-              <h3 className="font-varen-display text-xl sm:text-2xl">
-                OR LOAD ANY CUSTOM REAL AMOUNT INTO YOUR WALLET
-              </h3>
-              <p className="text-xs font-semibold text-[#17143A]/75">
-                Credits unlock after manual UPI verification on <strong>{OWNER_UPI_ID}</strong>, then let you download Reels with 1 click anytime.
-              </p>
+            <div className="inline-flex items-center rounded-full border-2 border-[#17143A] bg-[#F4F2FF] px-3.5 py-1.5">
+              <span className="text-xs font-black mr-1">₹</span>
+              <input
+                type="number"
+                min={29}
+                max={25000}
+                value={customTopupInr}
+                onChange={(e) => setCustomTopupInr(Number(e.target.value))}
+                className="w-20 bg-transparent text-xs font-black focus:outline-none"
+              />
             </div>
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              {[100, 300, 500].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setCustomTopupInr(preset)}
-                  className={`rounded-full border-2 border-[#17143A] px-3 py-1.5 text-xs font-black cursor-pointer ${
-                    customTopupInr === preset ? 'bg-[#BFFF0A]' : 'bg-[#F4F2FF] hover:bg-[#C9C4FF]'
-                  }`}
-                >
-                  ₹{preset}
-                </button>
-              ))}
-              <div className="inline-flex items-center rounded-full border-2 border-[#17143A] bg-[#F4F2FF] px-3 py-1">
-                <span className="text-xs font-black mr-1">₹</span>
-                <input
-                  type="number"
-                  min={29}
-                  max={25000}
-                  value={customTopupInr}
-                  onChange={(e) => setCustomTopupInr(Number(e.target.value))}
-                  className="w-20 bg-transparent text-xs font-black focus:outline-none"
-                />
-              </div>
-              <VarenButton variant="dark" size="sm" onClick={handleOpenCustomTopup}>
-                {user ? `Add ₹${Math.max(29, Math.round(customTopupInr || 100))} →` : 'Sign Up'}
-              </VarenButton>
-            </div>
+            <VarenButton variant="dark" size="sm" onClick={handleOpenCustomTopup}>
+              {user ? `Add ₹${Math.max(29, Math.round(customTopupInr || 100))} →` : 'Sign Up'}
+            </VarenButton>
           </div>
         </div>
 
@@ -354,15 +287,14 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
               <HardDrive className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-varen-display text-xl">WHY ARE WE SO AFFORDABLE?</h3>
+              <h3 className="font-varen-display text-xl">WHY CREATORS LOVE THIS MODEL</h3>
               <p className="text-xs sm:text-sm font-medium text-[#17143A]/85 max-w-2xl">
-                Because your large raw videos never sit on expensive cloud media buckets — they run
-                locally on your phone or laptop! You only pay ₹29–₹79 via UPI or Wallet to unlock full 1080p MP4 download.
+                Your large video files stay directly on your own phone or laptop for fast, private editing — with pay-only-when-you-export pricing.
               </p>
             </div>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#17143A] bg-white px-3.5 py-1.5 text-xs font-extrabold shrink-0">
-            <Globe2 className="w-4 h-4 text-[#5546FF]" /> UPI {OWNER_UPI_ID} • INR + USD
+            <Globe2 className="w-4 h-4 text-[#5546FF]" /> UPI Apps • INR + USD
           </span>
         </div>
       </div>
@@ -370,18 +302,18 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
       {activeTopup && (
         <UpiPaymentModal
           purpose="wallet_topup"
-          title={`Top Up ${activeTopup.name}`}
-          subtitle={`Pay ₹${activeTopup.payInr} to get ₹${activeTopup.creditInr} wallet credit after admin verification.`}
+          title="Add Wallet Balance"
+          subtitle={`Complete ₹${activeTopup.payInr} via UPI & upload screenshot to credit your wallet after verification.`}
           amountInr={activeTopup.payInr}
           creditAmountInr={activeTopup.creditInr}
-          topupPackId={activeTopup.id}
+          topupPackId="custom"
           onClose={() => setActiveTopup(null)}
           onSubmittedPending={(proof) => {
             setStatusMsg(
-              `Submitted ₹${proof.amount_inr} UPI payment proof (Ref #${proof.id.slice(
+              `Submitted ₹${proof.amount_inr} payment proof (Ref #${proof.id.slice(
                 0,
                 8
-              )}) — waiting for Admin approval. Live status visible in Dashboard.`
+              )}) — awaiting verification. Live status is visible on your Dashboard.`
             );
           }}
           onUnlocked={(_token, updatedProf) => {

@@ -90,10 +90,10 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-[#5546FF]">
             <Sparkles className="h-3 w-3" />
-            AI Motion &amp; Exact Photo Card
+            Custom Motion &amp; Visual Card
           </span>
           <span className="rounded-full bg-[#BFFF0A] border border-[#17143A] px-2 py-0.5 text-[9px] font-black text-[#17143A]">
-            Gemini Flash FX
+            Smart FX
           </span>
         </div>
         <input
@@ -108,7 +108,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
             type="text"
             value={aiBrief}
             onChange={(e) => setAiBrief(e.target.value)}
-            placeholder="Describe illustration (e.g. rising rocket chart, phone +340%)"
+            placeholder="Describe visual (e.g. rising rocket chart, phone +340%)"
             className="flex-1 rounded-xl border border-[#17143A]/20 bg-white px-2.5 py-1.5 text-xs text-[#17143A] focus:border-[#5546FF] focus:outline-none"
           />
           <button
@@ -121,7 +121,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
             ) : (
               <Sparkles className="h-3.5 w-3.5" />
             )}
-            {generating ? 'Coding...' : 'Generate'}
+            {generating ? 'Creating...' : 'Generate'}
           </button>
         </div>
         {genError && <p className="text-[10px] font-bold text-[#FF5A3C]">{genError}</p>}

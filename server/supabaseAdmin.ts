@@ -70,7 +70,7 @@ export async function verifyUserVideoUnlockToken(params: {
     return {
       ok: false,
       error:
-        'Download locked: Complete UPI payment (8098824262@paytm) & await admin approval, or pay via verified Wallet balance.',
+        'Download locked: Complete UPI payment verification or pay via Creator Wallet balance first.',
     };
   }
 

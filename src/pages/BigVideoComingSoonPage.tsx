@@ -92,7 +92,7 @@ export const BigVideoComingSoonPage: React.FC<BigVideoComingSoonPageProps> = ({ 
               Use Live Shorts &amp; Reels Studio Now
             </VarenButton>
             <VarenButton variant="white" size="md" onClick={() => onNavigate('pricing')}>
-              See ₹29 / ₹49 / ₹79 Rates
+              View Pricing Plans
             </VarenButton>
           </div>
         </div>
@@ -102,8 +102,8 @@ export const BigVideoComingSoonPage: React.FC<BigVideoComingSoonPageProps> = ({ 
         variant="lime"
         items={[
           'SHORTS & REELS STUDIO IS LIVE NOW',
-          'BIG VIDEO FOLDER BATCH COMING IN V2.0',
-          'PAY PER VIDEO STARTING ₹29',
+          'LONG-FORM BATCH CLIPPER COMING SOON',
+          'ZERO MONTHLY SUBSCRIPTIONS',
         ]}
       />
 
@@ -151,7 +151,7 @@ export const BigVideoComingSoonPage: React.FC<BigVideoComingSoonPageProps> = ({ 
 
           {errorMsg && (
             <p className="text-xs font-bold text-[#FF5A3C]">
-              Note: {errorMsg} (Ensure the Supabase waitlist migration SQL has been run.)
+              {errorMsg}
             </p>
           )}
         </div>

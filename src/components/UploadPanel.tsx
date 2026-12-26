@@ -103,18 +103,18 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
           <span className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#BFFF0A] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#17143A]">
             <Wand2 className="h-3 w-3" /> Step 01 • Editing Style
           </span>
-          <span className="text-[10px] font-bold text-[#7FE3FF]">Global AI Engine</span>
+          <span className="text-[10px] font-bold text-[#7FE3FF]">Auto Style</span>
         </div>
 
         <h3 className="font-varen-display text-lg uppercase leading-none">
-          WORLDWIDE PRO{' '}
+          CREATOR{' '}
           <span className="font-editorial-serif italic font-bold lowercase text-[#FF7BCA]">
             editing
           </span>{' '}
           STYLES
         </h3>
         <p className="text-[11px] text-white/85 leading-snug">
-          Auto-matches the best global edit pace, real B-roll cutouts, typography &amp; unique music to your video.
+          Auto-matches edit pacing, motion visuals, captions &amp; unique soundtrack to your video.
         </p>
 
         <select
@@ -300,7 +300,7 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
 
         {!IS_OWNER_LOCAL_MODE && (
           <div className="mt-2.5 inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#C9C4FF] px-2.5 py-0.5 text-[10px] font-black text-[#17143A]">
-            <Clock className="h-3 w-3" /> Max {MAX_RAW_VIDEO_SECONDS}s Raw • ₹29 / ₹49 / ₹79
+            <Clock className="h-3 w-3" /> Max {MAX_RAW_VIDEO_SECONDS}s Clip • Free Preview
           </div>
         )}
 

@@ -51,7 +51,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate, onSuccess 
         if (!data.session) {
           setNeedsVerification(true);
           setInfoMsg(
-            `Account created! Check ${email.trim()} for the Supabase confirmation link, then sign in.`
+            `Account created! Check ${email.trim()} for the confirmation email link, then sign in.`
           );
           return;
         }
@@ -98,36 +98,36 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode, onNavigate, onSuccess 
           />
           <div className="space-y-3 relative z-10">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#17143A] bg-[#BFFF0A] px-3 py-1 text-[10px] font-black uppercase text-[#17143A]">
-              <VarenBurstIcon className="w-3 h-3" color="#17143A" /> Pay-Per-Video Creator Access
+              <VarenBurstIcon className="w-3 h-3" color="#17143A" /> Creator Studio Access
             </span>
             <h2 className="font-varen-display text-3xl sm:text-4xl uppercase leading-[0.95]">
-              WORLDWIDE REEL{' '}
+              PRO REELS{' '}
               <span className="font-editorial-serif italic text-[#FF7BCA] lowercase">
                 auto
               </span>{' '}
               EDIT STUDIO
             </h2>
             <p className="text-xs sm:text-sm text-white/80 leading-relaxed">
-              Sign in to upload raw footage (up to 60s), auto-remove stutters &amp; pauses, preview full edits free, and unlock MP4 downloads via UPI or Wallet.
+              Sign in to upload raw footage (up to 60s), auto-remove stutters &amp; pauses, preview your full edit free, and export 1080p MP4 anytime.
             </p>
           </div>
 
           <div className="space-y-2.5 text-xs text-white/90 relative z-10 font-semibold">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-[#BFFF0A] shrink-0" />
-              <span>100% Free Interactive Edit Preview (≤60s Raw Video)</span>
+              <span>100% Free Interactive Edit Preview (≤60s Clip)</span>
             </div>
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-[#7FE3FF] shrink-0" />
-              <span>Cuts Silences, Repeated Words &amp; Retakes First</span>
+              <span>Cuts Silences, Repeated Words &amp; Retakes Automatically</span>
             </div>
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-[#FF7BCA] shrink-0" />
-              <span>Real Footages, Unique Per-Video BGM/SFX &amp; Captions</span>
+              <span>Dynamic Visuals, Unique Soundtrack &amp; Smart Captions</span>
             </div>
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-[#BFFF0A] shrink-0" />
-              <span>Pay Only On Download: ₹29 / ₹49 / ₹79 via UPI</span>
+              <span>Pay Only When You Export • Zero Subscriptions</span>
             </div>
           </div>
         </div>

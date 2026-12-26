@@ -92,27 +92,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     };
   }, [jobId]);
 
-  const rawDur = project.sourceDurationSec || project.durationSec;
-  const tierText =
-    rawDur <= 30
-      ? '0–30s Raw Tier (₹29 / $0.99)'
-      : rawDur <= 45
-        ? '30–45s Raw Tier (₹49 / $1.49)'
-        : '45–60s Raw Tier (₹79 / $2.49)';
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#17143A]/75 backdrop-blur-sm p-4">
       <div className="w-full max-w-md rounded-[28px] border-2 border-[#17143A] bg-[#F4F2FF] p-6 shadow-[8px_8px_0px_#BFFF0A] text-[#17143A]">
         <div className="flex items-start justify-between mb-4 gap-3">
           <div>
             <span className="inline-block rounded-full border border-[#17143A] bg-[#BFFF0A] px-2.5 py-0.5 text-[10px] font-black uppercase mb-1.5">
-              {tierText}
+              1080×1920 Full HD Export
             </span>
             <h3 className="font-varen-display text-2xl uppercase leading-none">
-              EXPORTING 1080×1920 REEL
+              EXPORTING YOUR REEL
             </h3>
             <p className="text-xs font-semibold text-[#17143A]/70 mt-1">
-              30fps • H.264 MP4 • Runtime Motion &amp; Audio
+              30fps • H.264 MP4 • Visuals &amp; Studio Audio
             </p>
           </div>
           <button
@@ -158,10 +150,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <span className="flex items-center gap-2 font-bold text-[#17143A]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#5546FF]" />
                 {renderState.status === 'bundling'
-                  ? 'Preparing Remotion engine...'
+                  ? 'Preparing video render engine...'
                   : renderState.status === 'rendering'
                     ? 'Rendering frames & mixing audio...'
-                    : 'Starting render job...'}
+                    : 'Starting export job...'}
               </span>
               <span className="font-mono font-black text-[#5546FF]">{renderState.progress}%</span>
             </div>

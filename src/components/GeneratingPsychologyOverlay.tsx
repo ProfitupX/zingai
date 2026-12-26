@@ -6,22 +6,22 @@ const PSYCHOLOGY_STAGES = [
   {
     icon: Scissors,
     title: '01 • Polishing Your Raw Take First',
-    desc: 'Detecting silences, "uhh/ahh" fillers, stammer duplicates & accidental retakes so speech flows smoothly...',
+    desc: 'Removing silences, "uhh/ahh" fillers, repeated words & retakes so speech flows smoothly...',
   },
   {
     icon: Sparkles,
-    title: '02 • Tailoring Worldwide Creator Style',
-    desc: 'Selecting ideal beat rhythm, mixed typography weights & dynamic kinetic caption timing...',
+    title: '02 • Matching Creator Edit Pacing',
+    desc: 'Selecting rhythm cuts, mixed caption typography weights & dynamic caption timing...',
   },
   {
     icon: Film,
-    title: '03 • Coding AI Motion & Vector Illustrations',
-    desc: 'Crafting bespoke animated SVG illustrations, charts & Split-PiP motion scenes matched to your story...',
+    title: '03 • Designing Animated Motion & Visuals',
+    desc: 'Creating custom animated visuals, charts & split-screen scenes matched to your story...',
   },
   {
     icon: Music,
-    title: '04 • Crafting Unique Audio & SFX',
-    desc: 'Synthesizing a fresh background soundtrack & clean transition cues exclusively for this video...',
+    title: '04 • Mixing Unique Audio & SFX',
+    desc: 'Generating a clean background soundtrack & transition sound cues tailored for this video...',
   },
 ];
 

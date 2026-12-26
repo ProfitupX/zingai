@@ -584,7 +584,7 @@ app.post('/api/render', async (req, res) => {
         res.status(402).json({
           error:
             verification.error ||
-            'Download locked: Complete UPI payment (8098824262@paytm) & wait for admin approval, or unlock via Wallet.',
+            'Download locked: Complete UPI payment verification or unlock via Wallet before exporting MP4.',
         });
         return;
       }

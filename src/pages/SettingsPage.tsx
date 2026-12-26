@@ -1,9 +1,9 @@
-import { Check, Copy, Database, HardDrive, LogOut, Save, Trash2, User, Wallet } from 'lucide-react';
+import { HardDrive, LogOut, Save, Trash2, User, Wallet } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { VarenButton } from '../components/VarenMotifs';
 import { useAuth } from '../context/AuthContext';
 import { clearAllLocalVideos, getLocalStorageStats } from '../lib/localMediaStore';
-import { CAPTIONGLOW_SETUP_SQL, updateCgProfileName } from '../lib/saasService';
+import { updateCgProfileName } from '../lib/saasService';
 import { SaasRoute } from './LandingPage';
 
 interface SettingsPageProps {
@@ -18,11 +18,10 @@ function formatBytes(bytes: number): string {
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
-  const { user, profile, setProfile, schemaMissing, signOut } = useAuth();
+  const { user, profile, setProfile, signOut } = useAuth();
   const [fullName, setFullName] = useState(profile?.full_name || '');
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [copiedSql, setCopiedSql] = useState(false);
   const [deviceStats, setDeviceStats] = useState({
     videoCount: 0,
     totalBytes: 0,
@@ -50,7 +49,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
     setSaving(false);
     if (res.profile) {
       setProfile(res.profile);
-      setMsg('Profile updated in Supabase!');
+      setMsg('Profile updated!');
     } else if (res.error) {
       setMsg(res.error);
     }
@@ -59,13 +58,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
   const handleClearLocalVideos = async () => {
     await clearAllLocalVideos();
     await loadStorage();
-    setMsg('Cleared cached local video blobs from your browser IndexedDB.');
-  };
-
-  const handleCopySql = async () => {
-    await navigator.clipboard.writeText(CAPTIONGLOW_SETUP_SQL);
-    setCopiedSql(true);
-    setTimeout(() => setCopiedSql(false), 2500);
+    setMsg('Cleared cached local videos from this device.');
   };
 
   return (
@@ -73,10 +66,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
       <section className="bg-[#5546FF] text-white pt-24 sm:pt-28 pb-8 px-4 sm:px-6 lg:px-8 border-b-2 border-[#17143A]">
         <div className="mx-auto max-w-4xl">
           <span className="inline-flex rounded-full border border-[#17143A] bg-[#BFFF0A] px-3 py-0.5 text-[10px] font-black uppercase text-[#17143A]">
-            Creator Settings
+            Account Settings
           </span>
           <h1 className="font-varen-display text-3xl sm:text-5xl uppercase mt-2">
-            ACCOUNT, PAY-PER-VIDEO WALLET &amp; STORAGE
+            PROFILE, WALLET &amp; DEVICE STORAGE
           </h1>
         </div>
       </section>
@@ -88,7 +81,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
           </div>
         )}
 
-        {/* Profile & Pay-Per-Video Wallet Card */}
+        {/* Profile & Creator Wallet Card */}
         <div className="rounded-[26px] border-2 border-[#17143A] bg-white p-5 sm:p-6 shadow-[5px_5px_0px_#17143A] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-varen-display text-2xl flex items-center gap-2 uppercase">
@@ -96,7 +89,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
               Creator Profile &amp; Wallet
             </h2>
             <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#17143A] bg-[#BFFF0A] px-3.5 py-1 text-xs font-black">
-              <Wallet className="h-3.5 w-3.5" /> Pay-Per-Video • Balance ₹{profile?.credits_balance ?? 0}
+              <Wallet className="h-3.5 w-3.5" /> Balance: ₹{profile?.credits_balance ?? 0}
             </span>
           </div>
 
@@ -105,7 +98,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
               type="text"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="Your creator or agency name"
+              placeholder="Your creator or studio name"
               className="sm:col-span-5 rounded-2xl border-2 border-[#17143A] bg-[#F4F2FF] px-3.5 py-2 text-sm font-medium focus:bg-white focus:outline-none"
             />
             <input
@@ -126,13 +119,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t-2 border-[#F4F2FF]">
             <p className="text-xs font-semibold text-[#17143A]/75">
-              Pricing Model: <strong className="text-[#17143A]">₹29 (≤30s)</strong> •{' '}
-              <strong className="text-[#17143A]">₹49 (30–45s)</strong> •{' '}
-              <strong className="text-[#17143A]">₹79 (45–60s)</strong>
+              Top up your wallet anytime for instant 1-click Reel downloads.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <VarenButton variant="pink" size="sm" onClick={() => onNavigate('pricing')}>
-                Top Up Wallet
+                Add Wallet Balance
               </VarenButton>
               <button
                 type="button"
@@ -153,15 +144,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-varen-display text-2xl flex items-center gap-2 uppercase">
               <HardDrive className="h-5 w-5 text-[#17143A]" />
-              Local Device Media Storage
+              On-Device Media Storage
             </h2>
             <span className="rounded-full border border-[#17143A] bg-white px-3 py-0.5 text-xs font-black">
               {deviceStats.videoCount} videos • {formatBytes(deviceStats.totalBytes)}
             </span>
           </div>
           <p className="text-xs sm:text-sm font-medium text-[#17143A]/85 leading-relaxed">
-            Raw videos and final MP4 files live inside your browser IndexedDB on this laptop/phone
-            only. They never incur cloud bandwidth costs.
+            Your uploaded clips and exported Reels stay privately inside your own device storage.
           </p>
           <button
             type="button"
@@ -170,32 +160,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
           >
             <Trash2 className="h-3.5 w-3.5" /> Clear Cached Local Videos
           </button>
-        </div>
-
-        {/* Isolated Supabase Schema SQL Card */}
-        <div className="rounded-[26px] border-2 border-[#17143A] bg-white p-5 sm:p-6 shadow-[5px_5px_0px_#17143A] space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-varen-display text-xl flex items-center gap-2 uppercase">
-                <Database className="h-5 w-5 text-[#5546FF]" />
-                Isolated Supabase Migration (`cg_*` Prefix)
-              </h2>
-              <p className="text-xs font-semibold text-[#17143A]/70">
-                Status: {schemaMissing ? 'Run SQL in Supabase Dashboard' : 'Connected & Isolated'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopySql}
-              className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#17143A] bg-[#BFFF0A] px-4 py-2 text-xs font-extrabold text-[#17143A] cursor-pointer"
-            >
-              {copiedSql ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedSql ? 'Copied SQL!' : 'Copy cg_* Migration SQL'}
-            </button>
-          </div>
-          <pre className="max-h-48 overflow-auto rounded-2xl border-2 border-[#17143A] bg-[#17143A] p-3.5 text-[10px] font-mono text-[#7FE3FF]">
-            {CAPTIONGLOW_SETUP_SQL}
-          </pre>
         </div>
       </div>
     </div>

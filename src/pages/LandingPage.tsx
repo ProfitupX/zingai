@@ -56,18 +56,18 @@ const PROCESS_CARDS = [
     num: '02',
     bg: '#FF7BCA',
     ink: '#17143A',
-    tag: 'Global Styles',
-    title: 'WORLDWIDE AUTO EDITING STYLES',
-    body: 'No manual template hunting. AI chooses the best global creator pace — US Bold Punch, UK Split Editorial, Luxury Cinema, or Desi Mass.',
+    tag: 'Pro Pacing',
+    title: 'SMART CREATOR EDITING STYLES',
+    body: 'Skip manual timeline guesswork. ZingAI selects dynamic creator pacing — Bold Punch, Split Editorial, Luxury Cinema, or Desi Mass.',
     icon: Wand2,
   },
   {
     num: '03',
     bg: '#7FE3FF',
     ink: '#17143A',
-    tag: 'Vector Motion',
-    title: 'AI SVG ILLUSTRATIONS & FX',
-    body: 'Gemini AI codes bespoke animated vector illustrations, glowing charts & Split-PiP motion scenes matched to every spoken line.',
+    tag: 'Motion Visuals',
+    title: 'ANIMATED GRAPHICS & REAL CUTOUTS',
+    body: 'Generates custom animated visuals, glowing charts & split-screen scenes matched to every spoken line.',
     icon: Code2,
   },
   {
@@ -85,8 +85,8 @@ const PROCESS_CARDS = [
     bg: '#FFD426',
     ink: '#17143A',
     tag: 'Unique Audio',
-    title: 'UNIQUE BGM & SFX PER VIDEO',
-    body: 'Every uploaded video gets its own topic-matched background soundtrack and clean transition sound effects (or upload your own song).',
+    title: 'UNIQUE SOUNDTRACK & SFX PER VIDEO',
+    body: 'Every uploaded video gets its own topic-matched background soundtrack and crisp transition sound effects (or upload your own song).',
     icon: Sparkles,
   },
   {
@@ -94,8 +94,8 @@ const PROCESS_CARDS = [
     bg: '#FFFFFF',
     ink: '#17143A',
     tag: 'Preview First',
-    title: 'PREVIEW FREE • UPI PAY TO EXPORT',
-    body: 'Watch your full edited Reel free inside Studio. Unlock 1080×1920 MP4 download via direct UPI QR / Mobile App or Creator Wallet.',
+    title: 'FREE STUDIO PREVIEW • HD EXPORT',
+    body: 'Watch your full edited Reel free inside Studio before unlocking crisp 1080×1920 MP4 download via UPI or Wallet.',
     icon: HardDrive,
   },
 ];
@@ -132,7 +132,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
           <div className="lg:col-span-7 space-y-6 text-center lg:text-left">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-[#4335E0] px-3.5 py-1.5 text-[11px] sm:text-xs font-bold uppercase tracking-wider text-white shadow-sm">
               <VarenBurstIcon className="w-3.5 h-3.5" color="#BFFF0A" spin />
-              <span>Pay Per Video • ₹29 / 30s • Zero Subscriptions</span>
+              <span>AI Shorts &amp; Reels Studio • Zero Subscriptions</span>
             </div>
 
             <h1 className="font-varen-display text-5xl sm:text-6xl lg:text-[76px] leading-[0.94] tracking-normal uppercase">
@@ -149,11 +149,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
             </h1>
 
             <p className="mx-auto lg:mx-0 max-w-xl text-sm sm:text-base text-white/90 font-medium leading-relaxed">
-              Upload up to 60s raw footage. AI automatically removes{' '}
+              Upload up to 60s of raw talking footage. ZingAI automatically removes{' '}
               <strong className="text-[#BFFF0A]">stutters, repeated words &amp; pauses</strong>,
-              applies <strong className="text-[#7FE3FF]">worldwide creator editing styles</strong>,
-              adds real B-roll visuals + unique BGM &amp; SFX, and lets you preview free — pay only{' '}
-              <strong className="text-[#BFFF0A]">₹29</strong> to download!
+              applies <strong className="text-[#7FE3FF]">pro creator edit pacing</strong>, adds custom motion visuals &amp; soundtrack, and gives you a{' '}
+              <strong className="text-[#BFFF0A]">100% free live preview</strong>!
             </p>
 
             {/* Primary CTA Buttons */}
@@ -173,31 +172,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
                 onClick={() => onNavigate('pricing')}
                 className="w-full sm:w-auto"
               >
-                See ₹29 / ₹49 / ₹79 Rates
+                View Pricing Plans
               </VarenButton>
             </div>
 
             {/* Trust Micro Row */}
             <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 pt-2 text-xs font-semibold text-white/85">
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Worldwide Auto Styles
+                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Pro Auto Styles
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Removes Pauses &amp; Retakes First
+                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Cuts Pauses &amp; Retakes First
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#7FE3FF]" /> Preview Free • Pay UPI on Download
+                <ShieldCheck className="w-4 h-4 text-[#7FE3FF]" /> Free Preview Before Export
               </span>
             </div>
           </div>
 
           {/* Right Hero Interactive Showcase Card */}
           <div className="lg:col-span-5 relative flex justify-center">
-            {/* Floating Scallop Price Stamp */}
+            {/* Floating Scallop Stamp */}
             <div className="absolute -top-5 -right-2 sm:right-4 z-20 animate-varen-float">
               <VarenScallopBadge
-                label="₹29"
-                sublabel="UP TO 30S"
+                label="FREE"
+                sublabel="PREVIEW"
                 bgColor="#BFFF0A"
                 textColor="#17143A"
                 className="w-20 h-20 sm:w-24 sm:h-24"
@@ -219,7 +218,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
                   <Film className="w-3 h-3 text-[#BFFF0A]" /> 1080×1920 Studio
                 </span>
                 <span className="rounded-full bg-[#FF7BCA] px-2.5 py-1 text-[#17143A] font-extrabold">
-                  Style DNA Active
+                  Auto Style Ready
                 </span>
               </div>
 
@@ -292,7 +291,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
                     fontSize="10"
                     fontWeight="900"
                   >
-                    SVG MOTION
+                    HD MOTION
                   </text>
                   <text
                     x="228"
@@ -355,12 +354,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
       <VarenTickerBand
         variant="lime"
         items={[
-          'REFERENCE VIDEO STYLE CLONING',
-          'AUTO JUMP-CUTS + SILENCE TRIM',
-          'STAGE-2 AI MOTION GRAPHICS',
-          'TANGLISH & GLOBAL ROMANIZED CAPTIONS',
-          '₹29 UP TO 30S • ₹49 (30-45S) • ₹79 (45-60S)',
-          '100% LOCAL LAPTOP & MOBILE STORAGE',
+          'SMART AUTO JUMP-CUTS',
+          'SILENCE & STUTTER TRIM',
+          'DYNAMIC MOTION VISUALS',
+          'TANGLISH & GLOBAL CAPTIONS',
+          'PRIVATE ON-DEVICE STORAGE',
+          'INSTANT 1080P MP4 EXPORT',
         ]}
       />
 
@@ -472,15 +471,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
             <ul className="space-y-2.5 text-xs sm:text-sm text-white/90">
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#BFFF0A] shrink-0 mt-0.5" />
-                <span>Raw video files stay in your own browser IndexedDB &amp; local disk.</span>
+                <span>Raw video files stay securely on your own phone or laptop.</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#BFFF0A] shrink-0 mt-0.5" />
-                <span>Supabase only stores lightweight Style DNA JSON, wallet balance &amp; Reel logs.</span>
+                <span>Your account only syncs lightweight project history, saved styles &amp; wallet balance.</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#BFFF0A] shrink-0 mt-0.5" />
-                <span>Zero per-GB cloud fees — keeping video cost as low as ₹29!</span>
+                <span>Fast, private exports with zero cloud media clutter.</span>
               </li>
             </ul>
           </div>
@@ -498,7 +497,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
               SIMPLE PAY-PER-VIDEO PRICING
             </h2>
             <p className="text-sm text-[#17143A]/75 font-medium">
-              Pay purely based on your Reel duration. Start with ₹58 welcome balance free!
+              Pay purely based on your raw clip duration — preview every edit free first.
             </p>
           </div>
 
@@ -615,7 +614,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
                 Upload ≤60s Raw Footage &amp; Preview Your Edited Reel Free
               </p>
               <h3 className="font-varen-display text-3xl sm:text-4xl">
-                FREE PREVIEW • PAY ₹29 ONLY TO DOWNLOAD MP4
+                FREE STUDIO PREVIEW • EXPORT FULL HD REELS
               </h3>
             </div>
             <VarenButton
@@ -634,7 +633,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
                 Shorts Studio
               </button>
               <button type="button" onClick={() => onNavigate('pricing')} className="hover:underline cursor-pointer">
-                Pay-Per-Video Pricing
+                Pricing
               </button>
               <button type="button" onClick={() => onNavigate('big_video')} className="hover:underline cursor-pointer">
                 Big Video (Soon)
@@ -644,7 +643,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
               </button>
             </div>
             <span className="text-[#17143A]/75">
-              Local-First Media Storage • Powered by Gemini + Remotion + Supabase
+              On-Device Media Privacy • ZingAI Studio
             </span>
           </div>
 
