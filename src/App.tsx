@@ -44,10 +44,16 @@ import {
   MAX_RAW_VIDEO_SECONDS,
 } from './lib/appMode';
 import {
+  getLocalVideoBlob,
   getLocalVideoObjectUrl,
   saveLocalProjectSnapshot,
   saveLocalVideoBlob,
 } from './lib/localMediaStore';
+import { analyzeVideoWithServerlessPipeline } from './lib/browserAiClient';
+import {
+  hydrateProjectBrowserAudio,
+  normalizeUploadedAudioToBlobUrl,
+} from './lib/browserAudioPipeline';
 import {
   fetchVideoUnlockForProject,
   getVideoPriceQuote,
@@ -317,10 +323,17 @@ export function App() {
 
   const handleOpenClipInStudio = async (clipProject: ReelProject) => {
     let hydrated = clipProject;
-    if (!hydrated.videoUrl || !(await fetch(apiUrl(hydrated.videoUrl), { method: 'HEAD' }).then((r) => r.ok).catch(() => false))) {
+    const needsLocalVideo =
+      !hydrated.videoUrl ||
+      hydrated.videoUrl.startsWith('blob:') ||
+      !(await fetch(apiUrl(hydrated.videoUrl), { method: 'HEAD' })
+        .then((r) => r.ok)
+        .catch(() => false));
+    if (needsLocalVideo) {
       const localObjUrl = await getLocalVideoObjectUrl(hydrated.id);
       if (localObjUrl) hydrated = { ...hydrated, videoUrl: localObjUrl };
     }
+    hydrated = hydrateProjectBrowserAudio(hydrated);
     setProject(hydrated);
     setUndoStack([]);
     setRedoStack([]);
@@ -480,47 +493,63 @@ export function App() {
     setIsAnalyzing(true);
     setMobileStudioTab('preview');
     try {
-      const formData = new FormData();
-      formData.append('video', file);
-      formData.append('languageId', languageId);
-      if (customLanguageName.trim()) {
-        formData.append('customLanguageName', customLanguageName.trim());
+      const useBrowserPipeline = !IS_OWNER_LOCAL_MODE && !getApiBaseUrl();
+      let generatedProject: ReelProject;
+
+      if (useBrowserPipeline) {
+        generatedProject = await analyzeVideoWithServerlessPipeline({
+          file,
+          languageId,
+          customLanguageName: customLanguageName.trim() || undefined,
+          captionMode,
+          editingStyleId,
+          style: selectedStyle,
+          removeSilences,
+        });
+      } else {
+        const formData = new FormData();
+        formData.append('video', file);
+        formData.append('languageId', languageId);
+        if (customLanguageName.trim()) {
+          formData.append('customLanguageName', customLanguageName.trim());
+        }
+        formData.append('captionMode', captionMode);
+        formData.append('editingStyleId', editingStyleId);
+        formData.append('styleJson', JSON.stringify(selectedStyle));
+        formData.append('removeSilences', String(removeSilences));
+
+        const res = await fetch(apiUrl('/api/analyze'), {
+          method: 'POST',
+          body: formData,
+        });
+        const data = await parseApiJson<{ project: ReelProject }>(res, 'Video analysis failed');
+        generatedProject = data.project;
       }
-      formData.append('captionMode', captionMode);
-      formData.append('editingStyleId', editingStyleId);
-      formData.append('styleJson', JSON.stringify(selectedStyle));
-      formData.append('removeSilences', String(removeSilences));
 
-      const res = await fetch(apiUrl('/api/analyze'), {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await parseApiJson<{ project: ReelProject }>(res, 'Video analysis failed');
-
-      setProject(data.project);
+      setProject(generatedProject);
       setUndoStack([]);
       setRedoStack([]);
-      setSelectedSegId(data.project.segments[0]?.id ?? null);
+      setSelectedSegId(generatedProject.segments[0]?.id ?? null);
       setInspectorTab('words');
       setMobileStudioTab('preview');
 
       // Store uploaded raw video & project locally on user's laptop/mobile IndexedDB
-      await saveLocalVideoBlob(data.project.id, file, file.name);
-      saveLocalProjectSnapshot(data.project);
+      await saveLocalVideoBlob(generatedProject.id, file, file.name);
+      saveLocalProjectSnapshot(generatedProject);
 
       // Log project creation (₹0 deducted until user unlocks final MP4 download via UPI / Wallet)
       if (user) {
-        await logReelMetadataToSupabase(user.id, data.project, 'ready');
+        await logReelMetadataToSupabase(user.id, generatedProject, 'ready');
         if (profile) {
           const quote = getVideoPriceQuote(
-            data.project.sourceDurationSec || data.project.durationSec
+            generatedProject.sourceDurationSec || generatedProject.durationSec
           );
           const usage = await recordBusinessUsage({
             userId: user.id,
             currentProfile: profile,
             eventType: 'reel_generated',
             creditsDelta: 0,
-            description: `Preview ready: ${data.project.title} (${quote.rangeLabel} • ₹${quote.priceInr} to download)`,
+            description: `Preview ready: ${generatedProject.title} (${quote.rangeLabel} • ₹${quote.priceInr} to download)`,
             incrementReels: true,
           });
           if (usage.profile) setProfile(usage.profile);
@@ -536,17 +565,26 @@ export function App() {
   };
 
   const handleReanalyze = async () => {
-    if (!project || !project.sourceVideoPath) return;
+    if (!project || (!project.sourceVideoPath && !project.videoUrl)) return;
     setIsAnalyzing(true);
     setMobileStudioTab('preview');
     setErrorMsg(null);
     try {
-      const res = await fetch(apiUrl('/api/reanalyze'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sourceVideoPath: project.sourceVideoPath,
-          videoUrl: project.videoUrl,
+      const useBrowserPipeline = (!IS_OWNER_LOCAL_MODE && !getApiBaseUrl()) || !project.sourceVideoPath;
+      let updatedProject: ReelProject;
+
+      if (useBrowserPipeline) {
+        let rawBlob = await getLocalVideoBlob(project.id);
+        if (!rawBlob && project.videoUrl) {
+          const r = await fetch(project.videoUrl.startsWith('/') ? apiUrl(project.videoUrl) : project.videoUrl);
+          if (r.ok) rawBlob = await r.blob();
+        }
+        if (!rawBlob) {
+          throw new Error('Raw video is no longer cached in browser storage. Please re-upload the clip.');
+        }
+        updatedProject = await analyzeVideoWithServerlessPipeline({
+          file: rawBlob,
+          projectId: project.id,
           title: project.title,
           languageId,
           customLanguageName: customLanguageName.trim() || undefined,
@@ -554,11 +592,37 @@ export function App() {
           editingStyleId,
           style: selectedStyle,
           removeSilences,
-        }),
-      });
-      const data = await parseApiJson<{ project: ReelProject }>(res, 'Re-analysis failed');
-      setProject(data.project);
-      setSelectedSegId(data.project.segments[0]?.id ?? null);
+        });
+        updatedProject = {
+          ...updatedProject,
+          paidUnlockToken: project.paidUnlockToken,
+        };
+      } else {
+        const res = await fetch(apiUrl('/api/reanalyze'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sourceVideoPath: project.sourceVideoPath,
+            videoUrl: project.videoUrl,
+            title: project.title,
+            languageId,
+            customLanguageName: customLanguageName.trim() || undefined,
+            captionMode,
+            editingStyleId,
+            style: selectedStyle,
+            removeSilences,
+          }),
+        });
+        const data = await parseApiJson<{ project: ReelProject }>(res, 'Re-analysis failed');
+        updatedProject = {
+          ...data.project,
+          paidUnlockToken: project.paidUnlockToken,
+        };
+      }
+
+      setProject(updatedProject);
+      saveLocalProjectSnapshot(updatedProject);
+      setSelectedSegId(updatedProject.segments[0]?.id ?? null);
       refreshLocalLibrary();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Re-analysis failed');
@@ -645,16 +709,22 @@ export function App() {
     setIsUploadingBgm(true);
     setErrorMsg(null);
     try {
-      const formData = new FormData();
-      formData.append('audioFile', file);
-      const res = await fetch(apiUrl('/api/bgm/upload'), { method: 'POST', body: formData });
-      const data = await parseApiJson<{ bgmUrl?: string }>(res, 'BGM upload failed');
-      if (!data.bgmUrl) {
+      let bgmUrl: string | undefined;
+      if (!IS_OWNER_LOCAL_MODE && !getApiBaseUrl()) {
+        bgmUrl = await normalizeUploadedAudioToBlobUrl(file, 45);
+      } else {
+        const formData = new FormData();
+        formData.append('audioFile', file);
+        const res = await fetch(apiUrl('/api/bgm/upload'), { method: 'POST', body: formData });
+        const data = await parseApiJson<{ bgmUrl?: string }>(res, 'BGM upload failed');
+        bgmUrl = data.bgmUrl;
+      }
+      if (!bgmUrl) {
         throw new Error('BGM upload failed');
       }
       commitProjectEdit({
         ...project,
-        customBgmUrl: data.bgmUrl,
+        customBgmUrl: bgmUrl,
         style: { ...project.style, bgmEnabled: true },
       });
     } catch (err) {
@@ -669,19 +739,25 @@ export function App() {
     setIsUploadingSfx(true);
     setErrorMsg(null);
     try {
-      const formData = new FormData();
-      formData.append('audioFile', file);
-      const res = await fetch(apiUrl('/api/sfx/upload'), { method: 'POST', body: formData });
-      const data = await parseApiJson<{ sfxUrl?: string }>(res, 'SFX upload failed');
-      if (!data.sfxUrl) {
+      let sfxUrl: string | undefined;
+      if (!IS_OWNER_LOCAL_MODE && !getApiBaseUrl()) {
+        sfxUrl = await normalizeUploadedAudioToBlobUrl(file, 2.5);
+      } else {
+        const formData = new FormData();
+        formData.append('audioFile', file);
+        const res = await fetch(apiUrl('/api/sfx/upload'), { method: 'POST', body: formData });
+        const data = await parseApiJson<{ sfxUrl?: string }>(res, 'SFX upload failed');
+        sfxUrl = data.sfxUrl;
+      }
+      if (!sfxUrl) {
         throw new Error('SFX upload failed');
       }
-      updateSegment({ ...seg, customSfxUrl: data.sfxUrl });
+      updateSegment({ ...seg, customSfxUrl: sfxUrl });
       commitProjectEdit({
         ...project,
         style: { ...project.style, sfxEnabled: true },
         segments: project.segments.map((s) =>
-          s.id === seg.id ? { ...s, customSfxUrl: data.sfxUrl } : s
+          s.id === seg.id ? { ...s, customSfxUrl: sfxUrl } : s
         ),
       });
     } catch (err) {
@@ -909,7 +985,7 @@ export function App() {
               </div>
             )}
 
-            {route === 'studio' && project?.sourceVideoPath && (
+            {route === 'studio' && project && (project.sourceVideoPath || project.videoUrl) && (
               <button
                 type="button"
                 onClick={handleReanalyze}
@@ -1379,7 +1455,7 @@ export function App() {
                   >
                     <Eye className="h-3.5 w-3.5" /> Safe Zone
                   </button>
-                  {project.sourceVideoPath && (
+                  {(project.sourceVideoPath || project.videoUrl) && (
                     <button
                       type="button"
                       onClick={handleReanalyze}

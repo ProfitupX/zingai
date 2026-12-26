@@ -20,6 +20,12 @@ import {
   generateRuntimeMotionScenes,
 } from './geminiDirector';
 import {
+  generateCaptionsTimelineFromAudio,
+  generateRuntimeMotionScenesCore,
+  SilenceGap,
+  SpeechWindow,
+} from './serverlessDirector';
+import {
   deleteClipSession,
   deleteSavedProject,
   deleteSavedStyle,
@@ -334,6 +340,150 @@ app.post('/api/motion/regenerate', async (req, res) => {
     console.error('Motion regeneration error:', err);
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Failed to regenerate motion illustration',
+    });
+  }
+});
+
+/**
+ * Vercel-compatible split endpoint: Stage 1 audio -> timeline + BGM/SFX specs (local dev mirror)
+ */
+app.post('/api/captions', async (req, res) => {
+  try {
+    const body = (req.body || {}) as {
+      projectId?: string;
+      title?: string;
+      audioBase64?: string;
+      mimeType?: string;
+      durationSec?: number;
+      speechWindows?: SpeechWindow[];
+      silences?: SilenceGap[];
+      languageId?: string;
+      customLanguageName?: string;
+      captionMode?: CaptionMode;
+      editingStyleId?: string;
+      style?: StyleDNA;
+      removeSilences?: boolean;
+    };
+
+    if (!body.audioBase64 || !Number.isFinite(Number(body.durationSec))) {
+      res.status(400).json({ error: 'audioBase64 and durationSec are required' });
+      return;
+    }
+
+    const durationSec = Math.max(0.5, Number(body.durationSec));
+    if (durationSec > 61.5) {
+      res.status(400).json({
+        error: `Raw video duration (${durationSec.toFixed(1)}s) exceeds the 60-second SaaS limit.`,
+      });
+      return;
+    }
+
+    const result = await generateCaptionsTimelineFromAudio({
+      projectId: body.projectId,
+      title: body.title || 'ZingAI Reel',
+      audioBase64: body.audioBase64,
+      mimeType: body.mimeType || 'audio/wav',
+      durationSec,
+      speechWindows: Array.isArray(body.speechWindows) ? body.speechWindows : [],
+      silences: Array.isArray(body.silences) ? body.silences : [],
+      languageId: body.languageId || 'tanglish',
+      customLanguageName: body.customLanguageName,
+      captionMode:
+        body.captionMode === 'adapt_to_language' ? 'adapt_to_language' : 'spoken_romanized',
+      editingStyleId: body.editingStyleId || 'auto_ai_best',
+      style: { ...DEFAULT_STYLE_DNA, ...(body.style || {}) },
+      removeSilences: body.removeSilences !== false,
+    });
+
+    res.json(result);
+  } catch (err) {
+    console.error('Captions API error:', err);
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to transcribe and cut Reel',
+    });
+  }
+});
+
+/**
+ * Vercel-compatible split endpoint: Stage 2 motion graphics + inline exact photos (local dev mirror)
+ */
+app.post('/api/motion', async (req, res) => {
+  try {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is missing in .env' });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      segments?: ReelProject['segments'];
+      briefs?: Record<string, string>;
+      imageQueries?: Record<string, string>;
+      style?: StyleDNA;
+    };
+
+    if (!Array.isArray(body.segments)) {
+      res.status(400).json({ error: 'segments array is required' });
+      return;
+    }
+
+    const segmentsCopy = JSON.parse(JSON.stringify(body.segments)) as ReelProject['segments'];
+    const briefsMap = new Map<string, string>(Object.entries(body.briefs || {}));
+    const queriesMap = new Map<string, string>(Object.entries(body.imageQueries || {}));
+    const style = { ...DEFAULT_STYLE_DNA, ...(body.style || {}) };
+
+    await generateRuntimeMotionScenesCore(apiKey, segmentsCopy, briefsMap, style, queriesMap);
+
+    const scenesById: Record<string, ReelProject['segments'][number]['runtimeMotion']> = {};
+    for (const seg of segmentsCopy) {
+      if (seg.type === 'motion_highlight' && seg.runtimeMotion) {
+        scenesById[seg.id] = seg.runtimeMotion;
+      }
+    }
+
+    res.json({ scenesById });
+  } catch (err) {
+    console.error('Motion API error:', err);
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to generate motion scenes',
+    });
+  }
+});
+
+/**
+ * Vercel-compatible export unlock verification endpoint (local dev mirror)
+ */
+app.post('/api/render-verify', async (req, res) => {
+  try {
+    const authHeader =
+      typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const { projectId, unlockToken, durationSec } = (req.body || {}) as {
+      projectId?: string;
+      unlockToken?: string;
+      durationSec?: number;
+    };
+
+    if (!projectId) {
+      res.status(400).json({ error: 'projectId is required' });
+      return;
+    }
+
+    const result = await verifyUserVideoUnlockToken({
+      jwt: authHeader,
+      projectId,
+      unlockToken,
+      durationSec: Number(durationSec || 0),
+    });
+
+    if (!result.ok) {
+      res.status(402).json({ error: result.error });
+      return;
+    }
+
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to verify payment unlock',
     });
   }
 });

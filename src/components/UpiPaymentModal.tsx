@@ -15,6 +15,7 @@ import QRCode from 'qrcode';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { apiUrl } from '../lib/apiClient';
+import { IS_OWNER_LOCAL_MODE } from '../lib/appMode';
 import {
   CgPaymentProof,
   CgProfile,
@@ -256,23 +257,25 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
       const screenshotDataUrl = await compressScreenshotToDataUrl(screenshotFile);
 
       let archivedName = screenshotFile.name;
-      try {
-        const fd = new FormData();
-        fd.append('screenshot', screenshotFile);
-        fd.append('amountInr', String(amountInr));
-        fd.append('purpose', purpose);
-        if (projectId) fd.append('projectId', projectId);
+      if (IS_OWNER_LOCAL_MODE) {
+        try {
+          const fd = new FormData();
+          fd.append('screenshot', screenshotFile);
+          fd.append('amountInr', String(amountInr));
+          fd.append('purpose', purpose);
+          if (projectId) fd.append('projectId', projectId);
 
-        const res = await fetch(apiUrl('/api/payments/submit-proof'), {
-          method: 'POST',
-          body: fd,
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.screenshotName) archivedName = data.screenshotName;
+          const res = await fetch(apiUrl('/api/payments/submit-proof'), {
+            method: 'POST',
+            body: fd,
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.screenshotName) archivedName = data.screenshotName;
+          }
+        } catch {
+          // Fallback smoothly to direct database submission
         }
-      } catch {
-        // Fallback smoothly to direct database submission
       }
 
       const userEmail = user.email || profile?.email || '';

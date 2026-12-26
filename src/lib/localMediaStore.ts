@@ -70,7 +70,7 @@ export async function saveLocalVideoBlob(
   }
 }
 
-export async function getLocalVideoObjectUrl(projectId: string): Promise<string | null> {
+export async function getLocalVideoBlob(projectId: string): Promise<Blob | null> {
   try {
     const db = await openMediaDb();
     const record = await new Promise<LocalVideoRecord | undefined>((resolve, reject) => {
@@ -80,11 +80,15 @@ export async function getLocalVideoObjectUrl(projectId: string): Promise<string 
       req.onerror = () => reject(req.error);
     });
     db.close();
-    if (!record?.blob) return null;
-    return URL.createObjectURL(record.blob);
+    return record?.blob || null;
   } catch {
     return null;
   }
+}
+
+export async function getLocalVideoObjectUrl(projectId: string): Promise<string | null> {
+  const blob = await getLocalVideoBlob(projectId);
+  return blob ? URL.createObjectURL(blob) : null;
 }
 
 export async function getLocalStorageStats(): Promise<{

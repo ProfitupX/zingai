@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Loader2, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiUrl, parseApiJson } from '../lib/apiClient';
+import { apiUrl, getApiBaseUrl, parseApiJson } from '../lib/apiClient';
+import { IS_OWNER_LOCAL_MODE } from '../lib/appMode';
+import { exportReelInBrowser } from '../lib/browserMp4Exporter';
 import { ReelProject } from '../types/timeline';
 
 interface ExportModalProps {
@@ -13,7 +15,10 @@ interface ExportModalProps {
 interface RenderState {
   status: 'queued' | 'bundling' | 'rendering' | 'done' | 'error';
   progress: number;
+  stageLabel?: string;
   outputUrl?: string;
+  downloadName?: string;
+  resolutionLabel?: string;
   error?: string;
 }
 
@@ -29,11 +34,63 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     progress: 0,
   });
   const notifiedDoneRef = useRef(false);
+  const blobUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    const useBrowserRender =
+      (!IS_OWNER_LOCAL_MODE && !getApiBaseUrl()) ||
+      project.videoUrl.startsWith('blob:') ||
+      !project.sourceVideoPath;
 
     async function startRender() {
+      if (useBrowserRender) {
+        try {
+          setRenderState({
+            status: 'bundling',
+            progress: 2,
+            stageLabel: 'Starting device export engine...',
+          });
+          const res = await exportReelInBrowser({
+            project,
+            accessToken: session?.access_token,
+            onProgress: (p) => {
+              if (!cancelled) {
+                setRenderState({
+                  status: 'rendering',
+                  progress: p.progressPct,
+                  stageLabel: p.stageLabel,
+                });
+              }
+            },
+          });
+          if (cancelled) return;
+          if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+          const objUrl = URL.createObjectURL(res.blob);
+          blobUrlRef.current = objUrl;
+          setRenderState({
+            status: 'done',
+            progress: 100,
+            outputUrl: objUrl,
+            downloadName: res.fileName,
+            resolutionLabel: `${res.width}×${res.height}`,
+          });
+          if (!notifiedDoneRef.current) {
+            notifiedDoneRef.current = true;
+            onExportDone?.();
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setRenderState({
+              status: 'error',
+              progress: 0,
+              error: err instanceof Error ? err.message : 'Export failed',
+            });
+          }
+        }
+        return;
+      }
+
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (session?.access_token) {
@@ -60,6 +117,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     startRender();
     return () => {
       cancelled = true;
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
     };
   }, [project]);
 
@@ -127,16 +188,28 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="space-y-4">
             <div className="flex items-center gap-2 rounded-2xl border-2 border-[#17143A] bg-[#BFFF0A] p-3 text-xs font-extrabold text-[#17143A]">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>Export ready in full 1080×1920 HD!</span>
+              <span>
+                Export ready in full {renderState.resolutionLabel || '1080×1920'} HD!
+              </span>
             </div>
             <video
-              src={apiUrl(renderState.outputUrl)}
+              src={
+                renderState.outputUrl.startsWith('blob:')
+                  ? renderState.outputUrl
+                  : apiUrl(renderState.outputUrl)
+              }
               controls
               className="mx-auto max-h-72 rounded-2xl border-2 border-[#17143A] bg-black"
             />
             <a
-              href={apiUrl(renderState.outputUrl)}
-              download={`${project.title.replace(/\s+/g, '_')}_reel.mp4`}
+              href={
+                renderState.outputUrl.startsWith('blob:')
+                  ? renderState.outputUrl
+                  : apiUrl(renderState.outputUrl)
+              }
+              download={
+                renderState.downloadName || `${project.title.replace(/\s+/g, '_')}_reel.mp4`
+              }
               className="flex w-full items-center justify-center gap-2 rounded-full border-2 border-[#17143A] bg-[#17143A] px-4 py-3 text-sm font-extrabold text-[#BFFF0A] shadow-[4px_4px_0px_#5546FF] hover:bg-[#5546FF] hover:text-white transition"
             >
               <Download className="h-4 w-4" />
@@ -148,11 +221,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <div className="flex items-center justify-between text-xs">
               <span className="flex items-center gap-2 font-bold text-[#17143A]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#5546FF]" />
-                {renderState.status === 'bundling'
-                  ? 'Preparing video render engine...'
-                  : renderState.status === 'rendering'
-                    ? 'Rendering frames & mixing audio...'
-                    : 'Starting export job...'}
+                {renderState.stageLabel
+                  ? renderState.stageLabel
+                  : renderState.status === 'bundling'
+                    ? 'Preparing video render engine...'
+                    : renderState.status === 'rendering'
+                      ? 'Rendering frames & mixing audio...'
+                      : 'Starting export job...'}
               </span>
               <span className="font-mono font-black text-[#5546FF]">{renderState.progress}%</span>
             </div>

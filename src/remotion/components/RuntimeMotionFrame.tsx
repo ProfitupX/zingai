@@ -22,6 +22,7 @@ function sanitizeRuntimeHtml(html: string, mediaBaseUrl?: string): string {
     if (!srcMatch) return '';
     const srcVal = srcMatch[2].trim();
     const isSafeLocal =
+      srcVal.startsWith('data:image/') ||
       srcVal.startsWith('/media/') ||
       /^http:\/\/(127\.0\.0\.1|localhost):\d+\/media\//i.test(srcVal);
     if (!isSafeLocal) return '';
