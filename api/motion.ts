@@ -13,12 +13,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      res.status(500).json({ error: 'GEMINI_API_KEY is missing in environment variables' });
-      return;
-    }
-
+    const apiKey = process.env.GEMINI_API_KEY || '';
     const body = (req.body || {}) as {
       segments?: TimelineSegment[];
       briefs?: Record<string, string>;

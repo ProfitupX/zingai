@@ -366,3 +366,51 @@ export async function fetchMotionGraphicPhotoInline(
     mimeType: chosen.mimeType,
   };
 }
+
+/**
+ * Searches real open/stock HD B-Roll MP4 clips (Pexels Videos, Pixabay Videos, Wikimedia Commons)
+ * and wraps external URLs with CORS-safe /api/media-proxy so mobile & desktop canvas export never taints.
+ */
+export async function fetchBrollVideoUrl(query: string): Promise<string | null> {
+  const cleanQ = query.trim().replace(/\s+/g, ' ');
+  if (!cleanQ) return null;
+
+  const pexelsKey = process.env.PEXELS_API_KEY;
+  if (pexelsKey) {
+    const pData = await fetchJsonSafe(
+      `https://api.pexels.com/videos/search?query=${encodeURIComponent(cleanQ)}&per_page=4&orientation=portrait&size=small`,
+      { Authorization: pexelsKey },
+      5500
+    );
+    if (Array.isArray(pData?.videos) && pData.videos.length > 0) {
+      for (const v of pData.videos) {
+        const files: any[] = Array.isArray(v?.video_files) ? v.video_files : [];
+        const picked =
+          files.find((f) => f.file_type === 'video/mp4' && (f.width || 9999) <= 1080 && (f.width || 0) >= 480) ||
+          files.find((f) => f.file_type === 'video/mp4');
+        if (picked?.link && typeof picked.link === 'string') {
+          return `/api/media-proxy?url=${encodeURIComponent(picked.link)}`;
+        }
+      }
+    }
+  }
+
+  const pixabayKey = process.env.PIXABAY_API_KEY;
+  if (pixabayKey) {
+    const pxData = await fetchJsonSafe(
+      `https://pixabay.com/api/videos/?key=${encodeURIComponent(pixabayKey)}&q=${encodeURIComponent(cleanQ)}&per_page=4&safesearch=true`,
+      {},
+      5500
+    );
+    if (Array.isArray(pxData?.hits) && pxData.hits.length > 0) {
+      for (const hit of pxData.hits) {
+        const vidUrl = hit?.videos?.small?.url || hit?.videos?.medium?.url || hit?.videos?.tiny?.url;
+        if (typeof vidUrl === 'string' && vidUrl.startsWith('http')) {
+          return `/api/media-proxy?url=${encodeURIComponent(vidUrl)}`;
+        }
+      }
+    }
+  }
+
+  return null;
+}

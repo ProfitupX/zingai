@@ -65,13 +65,32 @@ export interface CustomBgmSpec {
   arpOffsets: number[];
 }
 
+export type VisualTemplateId =
+  | 'photo_spotlight'
+  | 'broll_footage'
+  | 'collage_triptych'
+  | 'grid_stat_card'
+  | 'red_marker_statement'
+  | 'progress_checklist'
+  | 'split_comparison_vs'
+  | 'minimal_typographic_cut';
+
 export interface RuntimeMotionCode {
   /** Split-PiP keeps speaker visible at bottom; fullscreen fills 9:16; overlay floats on top */
   mode: 'fullscreen' | 'split_pip' | 'overlay';
   label: string;
   bgColor: string;
-  html: string;
-  css: string;
+  templateId?: VisualTemplateId;
+  headline?: string;
+  subline?: string;
+  metricValue?: string;
+  badgeText?: string;
+  imageUrl?: string;
+  secondaryImageUrl?: string;
+  videoBrollUrl?: string;
+  mediaQuery?: string;
+  html?: string;
+  css?: string;
 }
 
 export type SegmentType = 'a_roll' | 'motion_highlight';

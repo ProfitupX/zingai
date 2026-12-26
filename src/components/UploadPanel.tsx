@@ -86,6 +86,7 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
   const refVideoInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
+  const sampleCards = WORLDWIDE_EDITING_PRESETS.filter((p) => Boolean(p.sampleVideoUrl));
   const activeWorldPreset =
     WORLDWIDE_EDITING_PRESETS.find((p) => p.id === editingStyleId) ||
     WORLDWIDE_EDITING_PRESETS[0];
@@ -97,105 +98,164 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Step 1: Worldwide AI Editing Style Selector */}
-      <div className="rounded-2xl border-2 border-[#17143A] bg-[#5546FF] p-4 text-white shadow-[4px_4px_0px_#17143A] space-y-2.5">
-        <div className="flex items-center justify-between">
+      {/* Step 1: Visual Sample Style Videos + Reference Reel Upload (No Dropdown) */}
+      <div className="rounded-2xl border-2 border-[#17143A] bg-[#5546FF] p-3.5 text-white shadow-[4px_4px_0px_#17143A] space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#BFFF0A] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#17143A]">
-            <Wand2 className="h-3 w-3" /> Step 01 • Editing Style
+            <Wand2 className="h-3 w-3" /> Step 01 • Style Sample
           </span>
-          <span className="text-[10px] font-bold text-[#7FE3FF]">Auto Style</span>
+          <button
+            type="button"
+            onClick={() => {
+              onEditingStyleIdChange('auto_ai_best');
+              const autoPreset = WORLDWIDE_EDITING_PRESETS[0];
+              if (autoPreset) {
+                onSelectStyle({ ...selectedStyle, ...autoPreset.stylePatch, id: autoPreset.id });
+              }
+            }}
+            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black transition cursor-pointer ${
+              editingStyleId === 'auto_ai_best'
+                ? 'border-[#17143A] bg-white text-[#17143A]'
+                : 'border-white/30 bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            {editingStyleId === 'auto_ai_best' ? '✓ Smart Auto' : 'Smart Auto'}
+          </button>
         </div>
 
         <h3 className="font-varen-display text-lg uppercase leading-none">
-          CREATOR{' '}
+          PICK A{' '}
           <span className="font-editorial-serif italic font-bold lowercase text-[#FF7BCA]">
-            editing
+            sample
           </span>{' '}
-          STYLES
+          REEL STYLE
         </h3>
-        <p className="text-[11px] text-white/85 leading-snug">
-          Auto-matches edit pacing, motion visuals, captions &amp; unique soundtrack to your video.
-        </p>
 
-        <select
-          value={editingStyleId}
-          onChange={(e) => {
-            const nextId = e.target.value;
-            onEditingStyleIdChange(nextId);
-            const found = WORLDWIDE_EDITING_PRESETS.find((p) => p.id === nextId);
-            if (found) {
-              onSelectStyle({ ...selectedStyle, ...found.stylePatch });
-            }
-          }}
-          className="w-full rounded-xl border-2 border-[#17143A] bg-white px-2.5 py-2 text-xs font-extrabold text-[#17143A] focus:outline-none cursor-pointer"
-        >
-          {WORLDWIDE_EDITING_PRESETS.map((preset) => (
-            <option key={preset.id} value={preset.id}>
-              {preset.name} ({preset.regionTag})
-            </option>
-          ))}
-        </select>
-
-        <div className="rounded-xl border border-white/20 bg-[#17143A]/45 p-2.5 text-[10px] space-y-1">
-          <div className="flex items-center justify-between font-extrabold text-[#BFFF0A]">
-            <span>{activeWorldPreset.name}</span>
-            <span>{activeWorldPreset.badge}</span>
-          </div>
-          <p className="text-white/85 leading-snug">{activeWorldPreset.summary}</p>
+        {/* Interactive Sample Video Cards (based on your real sample reels) */}
+        <div className="grid grid-cols-2 gap-2">
+          {sampleCards.map((sample) => {
+            const isSelected = editingStyleId === sample.id;
+            return (
+              <button
+                key={sample.id}
+                type="button"
+                onClick={() => {
+                  onEditingStyleIdChange(sample.id);
+                  onSelectStyle({
+                    ...selectedStyle,
+                    ...sample.stylePatch,
+                    id: sample.id,
+                    referenceClone: undefined,
+                  });
+                }}
+                className={`group relative overflow-hidden rounded-xl border-2 text-left transition cursor-pointer ${
+                  isSelected
+                    ? 'border-[#BFFF0A] ring-2 ring-[#BFFF0A] bg-[#17143A]'
+                    : 'border-white/25 bg-[#17143A]/75 hover:border-white/60'
+                }`}
+              >
+                <div className="relative aspect-[9/11] w-full overflow-hidden bg-black">
+                  <video
+                    src={sample.sampleVideoUrl}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
+                  <span
+                    className="absolute top-1.5 left-1.5 rounded-full px-2 py-0.5 text-[8px] font-black uppercase text-[#17143A]"
+                    style={{ backgroundColor: sample.accentColor }}
+                  >
+                    {sample.badge}
+                  </span>
+                  {isSelected && (
+                    <span className="absolute top-1.5 right-1.5 rounded-full bg-[#BFFF0A] px-1.5 py-0.5 text-[8px] font-black text-[#17143A]">
+                      ACTIVE
+                    </span>
+                  )}
+                  <div className="absolute bottom-1.5 left-2 right-2 text-[10px] font-extrabold text-white leading-tight truncate">
+                    {sample.name.replace(/^Sample \d+ • /, '')}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Owner Local Mode Only: Reference Video Cloner */}
-        {IS_OWNER_LOCAL_MODE && (
-          <div className="pt-2 border-t border-white/20 space-y-2">
-            <span className="block text-[9px] font-black uppercase tracking-wider text-[#BFFF0A]">
-              Owner Local Mode • Reference Video Tool
-            </span>
-            <input
-              ref={refVideoInputRef}
-              type="file"
-              accept="video/mp4,video/quicktime,video/webm,video/*"
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files?.[0]) onUploadReferenceStyle(e.target.files[0]);
-              }}
-            />
-            <button
-              type="button"
-              disabled={isExtractingStyle}
-              onClick={() => refVideoInputRef.current?.click()}
-              className="w-full flex items-center justify-center gap-1.5 rounded-full bg-[#17143A] px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
-            >
-              {isExtractingStyle ? (
-                <Loader2 className="h-3 w-3 animate-spin text-[#BFFF0A]" />
-              ) : (
-                <Video className="h-3 w-3 text-[#BFFF0A]" />
-              )}
-              {isExtractingStyle ? 'Cloning Ref...' : 'Clone From Reference Reel'}
-            </button>
-            {savedStyles.length > 0 && (
-              <div className="space-y-1 max-h-20 overflow-y-auto">
-                {savedStyles.map((item) => (
-                  <div key={item.id} className="flex items-center justify-between gap-1 rounded bg-black/25 px-2 py-1 text-[10px]">
-                    <button
-                      type="button"
-                      onClick={() => onSelectStyle({ ...item.style })}
-                      className="truncate text-left flex-1 hover:underline"
-                    >
-                      {item.style.presetName}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteSavedStyle(item.id)}
-                      className="text-white/70 hover:text-[#BFFF0A]"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
+        <p className="rounded-xl border border-white/20 bg-[#17143A]/45 px-2.5 py-2 text-[10px] text-white/90 leading-snug">
+          <strong className="text-[#BFFF0A]">{activeWorldPreset.name}:</strong>{' '}
+          {activeWorldPreset.summary}
+        </p>
+
+        {/* Reference Video Style Uploader (Works on Mobile + Desktop SaaS & Local) */}
+        <div className="pt-1 border-t border-white/20 space-y-2">
+          <input
+            ref={refVideoInputRef}
+            type="file"
+            accept="video/mp4,video/quicktime,video/webm,video/*"
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.[0]) onUploadReferenceStyle(e.target.files[0]);
+            }}
+          />
+          <button
+            type="button"
+            disabled={isExtractingStyle}
+            onClick={() => refVideoInputRef.current?.click()}
+            className="w-full flex items-center justify-center gap-1.5 rounded-full border border-[#BFFF0A]/50 bg-[#17143A] px-3 py-2 text-[11px] font-extrabold text-white hover:bg-[#BFFF0A] hover:text-[#17143A] transition cursor-pointer"
+          >
+            {isExtractingStyle ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#BFFF0A]" />
+            ) : (
+              <Video className="h-3.5 w-3.5 text-[#BFFF0A]" />
             )}
-          </div>
-        )}
+            {isExtractingStyle ? 'Analyzing Your Reference Reel...' : 'Or Upload Any Reference Video'}
+          </button>
+
+          {selectedStyle.referenceClone?.enabled && (
+            <div className="rounded-xl border border-[#BFFF0A] bg-[#17143A] px-2.5 py-1.5 text-[10px] text-[#BFFF0A] font-bold flex items-center justify-between gap-2">
+              <span className="truncate">Cloned: {selectedStyle.presetName}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  onSelectStyle({ ...selectedStyle, referenceClone: undefined })
+                }
+                className="text-white/75 hover:text-white underline shrink-0 cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+          )}
+
+          {savedStyles.length > 0 && (
+            <div className="space-y-1 max-h-20 overflow-y-auto">
+              {savedStyles.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-1 rounded bg-black/25 px-2 py-1 text-[10px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectStyle({ ...item.style })}
+                    className="truncate text-left flex-1 hover:underline cursor-pointer"
+                  >
+                    {item.style.presetName}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSavedStyle(item.id)}
+                    className="text-white/70 hover:text-[#BFFF0A] cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Step 2: Language Picker */}

@@ -13,12 +13,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      res.status(500).json({ error: 'GEMINI_API_KEY is missing in environment variables' });
-      return;
-    }
-
+    const apiKey = process.env.GEMINI_API_KEY || '';
     const { segment, brief, imageQuery, style } = (req.body || {}) as {
       segment?: TimelineSegment;
       brief?: string;
@@ -38,9 +33,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       runtimeMotion: {
         mode: segment.runtimeMotion?.mode || 'split_pip',
         label: brief?.trim() || segment.runtimeMotion?.label || 'Motion Highlight',
-        bgColor: segment.runtimeMotion?.bgColor || resolvedStyle.cardBgColor || '#131126',
-        html: '',
-        css: '',
+        bgColor: segment.runtimeMotion?.bgColor || resolvedStyle.cardBgColor || '#EFECE6',
+        templateId: segment.runtimeMotion?.templateId,
+        headline: brief?.trim() || segment.runtimeMotion?.headline || segment.runtimeMotion?.label,
+        subline: segment.runtimeMotion?.subline,
+        metricValue: segment.runtimeMotion?.metricValue,
+        badgeText: segment.runtimeMotion?.badgeText,
+        mediaQuery: imageQuery?.trim() || segment.runtimeMotion?.mediaQuery,
       },
     };
 

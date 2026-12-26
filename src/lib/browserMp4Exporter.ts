@@ -1,6 +1,6 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { ReelCompositionProps, buildContiguousMediaRuns } from '../remotion/ReelComposition';
-import { ReelProject, RuntimeMotionCode, TimelineSegment } from '../types/timeline';
+import { ReelProject, TimelineSegment } from '../types/timeline';
 import { apiUrl, parseApiJson } from './apiClient';
 import { IS_OWNER_LOCAL_MODE } from './appMode';
 import {
@@ -9,6 +9,7 @@ import {
   interpolateClamp,
 } from './canvasCaptionRenderer';
 import { getLocalVideoBlob } from './localMediaStore';
+import { drawVisualTemplateToCanvas, resolveEffectiveTemplateId } from './visualTemplateEngine';
 
 export interface BrowserExportProgress {
   progressPct: number;
@@ -22,6 +23,12 @@ export interface BrowserExportResult {
   width: number;
   height: number;
   durationSec: number;
+}
+
+interface LoadedBeatAssets {
+  primaryImg: HTMLImageElement | null;
+  secondaryImg: HTMLImageElement | null;
+  brollVideo: { video: HTMLVideoElement; cleanup: () => void } | null;
 }
 
 function getAudioContextCtor(): typeof AudioContext {
@@ -49,190 +56,65 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function escapeXmlAttr(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-}
-
-async function inlineLocalImagesInHtml(html: string): Promise<string> {
-  const safeTags = (html || '')
-    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
-    .replace(/\son\w+\s*=\s*(['"]).*?\1/gi, '')
-    .replace(/javascript:/gi, '');
-
-  const imgRegex = /<img\b([^>]*)>/gi;
-  let result = '';
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = imgRegex.exec(safeTags)) !== null) {
-    result += safeTags.slice(lastIndex, match.index);
-    lastIndex = match.index + match[0].length;
-    const attrs = match[1];
-    const srcMatch = /\bsrc\s*=\s*(['"])([^'"]+)\1/i.exec(attrs);
-    if (!srcMatch) continue;
-    const srcVal = srcMatch[2].trim();
-
-    let resolvedDataUrl = '';
-    if (srcVal.startsWith('data:image/')) {
-      resolvedDataUrl = srcVal;
-    } else if (srcVal.startsWith('/media/') || srcVal.startsWith('blob:')) {
-      try {
-        const res = await fetch(srcVal.startsWith('/') ? apiUrl(srcVal) : srcVal);
-        if (res.ok) {
-          const blob = await res.blob();
-          resolvedDataUrl = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onloadend = () =>
-              resolve(typeof reader.result === 'string' ? reader.result : '');
-            reader.onerror = () => resolve('');
-            reader.readAsDataURL(blob);
-          });
-        }
-      } catch {
-        resolvedDataUrl = '';
-      }
-    }
-
-    if (resolvedDataUrl) {
-      result += match[0].replace(
-        srcMatch[0],
-        `src="${escapeXmlAttr(resolvedDataUrl)}"`
-      );
-    }
-  }
-
-  result += safeTags.slice(lastIndex);
-  return result;
-}
-
-function sanitizeMotionCssForSvg(css: string, scopeClass: string, elapsedMs: number): string {
-  const clean = (css || '')
-    .replace(/@import[^;]*;/gi, '')
-    .replace(/url\((['"]?)https?:\/\/[^)]*\)/gi, 'none')
-    .replace(/<\/style>/gi, '');
-
-  const scoped = clean
-    .replace(/\b:root\b/g, `.${scopeClass}`)
-    .replace(/\bbody\b/g, `.${scopeClass}`)
-    .replace(/\bhtml\b/g, `.${scopeClass}`)
-    .replace(/(^|[},])\s*\*\s*(?=[,{])/g, `$1 .${scopeClass} *`);
-
-  return `
-    .${scopeClass} * {
-      box-sizing: border-box;
-      animation-delay: -${Math.round(elapsedMs)}ms !important;
-      animation-play-state: paused !important;
-    }
-    .${scopeClass} svg g, .${scopeClass} svg path, .${scopeClass} svg circle, .${scopeClass} svg rect, .${scopeClass} svg polygon {
-      transform-box: fill-box;
-    }
-    ${scoped}
-  `;
-}
-
-async function rasterizeMotionSnapshot(
-  motion: RuntimeMotionCode,
-  segId: string,
-  progress: number,
-  elapsedSec: number
-): Promise<HTMLImageElement | null> {
-  const scopeClass = `rm-exp-${segId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  const inlinedHtml = await inlineLocalImagesInHtml(motion.html);
-  const safeCss = sanitizeMotionCssForSvg(motion.css, scopeClass, elapsedSec * 1000);
-  const isOverlay = motion.mode === 'overlay';
-  const splitPip = motion.mode === 'split_pip';
-
-  const containerStyle = [
-    'width:1080px',
-    `height:${splitPip ? '1056px' : '1920px'}`,
-    'display:flex',
-    `align-items:${isOverlay ? 'flex-start' : 'center'}`,
-    'justify-content:center',
-    `padding-top:${isOverlay ? '160px' : '0px'}`,
-    `color:${isOverlay ? '#FFFFFF' : '#121114'}`,
-    `background:${isOverlay ? 'transparent' : motion.bgColor || '#121114'}`,
-    "font-family:'Inter',system-ui,sans-serif",
-    `--p:${progress.toFixed(4)}`,
-    `--t:${elapsedSec.toFixed(4)}`,
-    'overflow:hidden',
-    'position:relative',
-  ].join(';');
-
-  const svgMarkup = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
-      <foreignObject x="0" y="0" width="1080" height="1920">
-        <div xmlns="http://www.w3.org/1999/xhtml" style="width:1080px;height:1920px;margin:0;padding:0;background:transparent;overflow:hidden;position:relative;">
-          <style><![CDATA[${safeCss}]]></style>
-          <div class="${scopeClass}" style="${containerStyle}">
-            ${inlinedHtml}
-          </div>
-        </div>
-      </foreignObject>
-    </svg>
-  `.trim();
-
-  const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+async function loadImageAsset(url: string | undefined): Promise<HTMLImageElement | null> {
+  if (!url) return null;
+  const resolved =
+    url.startsWith('/') && !url.startsWith('//') ? apiUrl(url) : url.trim();
   return await new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image();
+    img.crossOrigin = 'anonymous';
     img.onload = async () => {
       try {
-        if (typeof img.decode === 'function') {
-          await img.decode();
-        }
+        if (typeof img.decode === 'function') await img.decode();
       } catch {
         // Ignore decode warning
       }
       resolve(img);
     };
     img.onerror = () => resolve(null);
-    img.src = dataUrl;
+    img.src = resolved;
   });
 }
 
-function drawMotionFallbackCard(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  motion: RuntimeMotionCode,
-  splitPip: boolean,
-  accentColor: string
-) {
-  if (motion.mode === 'overlay') return;
-  const targetH = splitPip ? height * 0.56 : height;
-  ctx.save();
-  ctx.fillStyle = motion.bgColor || '#131126';
-  ctx.fillRect(0, 0, width, targetH);
-
-  // Crisp subtle editorial grid
-  const isDark = /^#(?:0|1|2)[0-9a-f]/i.test((motion.bgColor || '#131126').trim());
-  ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(23,20,58,0.07)';
-  ctx.lineWidth = 1;
-  const step = Math.round((64 * width) / 1080);
-  for (let x = 0; x < width; x += step) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, targetH);
-    ctx.stroke();
+async function loadBrollVideoAsset(
+  url: string | undefined
+): Promise<{ video: HTMLVideoElement; cleanup: () => void } | null> {
+  if (!url) return null;
+  try {
+    const resolved =
+      url.startsWith('/') && !url.startsWith('//') ? apiUrl(url) : url.trim();
+    const res = await fetch(resolved);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await loadHiddenVideoForSeek(blob);
+  } catch {
+    return null;
   }
-  for (let y = 0; y < targetH; y += step) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
-    ctx.stroke();
-  }
+}
 
-  // Centered minimal label badge
-  const label = (motion.label || 'Highlight').slice(0, 34);
-  ctx.font = `800 ${Math.round((42 * width) / 1080)}px 'Montserrat', sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = isDark ? '#FFFFFF' : '#17143A';
-  ctx.fillText(label, width / 2, targetH * 0.44);
+async function preloadBeatVisualAssets(
+  project: ReelProject
+): Promise<Map<string, LoadedBeatAssets>> {
+  const assetsMap = new Map<string, LoadedBeatAssets>();
+  const motionSegs = project.segments.filter(
+    (s) => s.type === 'motion_highlight' && s.runtimeMotion
+  );
 
-  ctx.fillStyle = accentColor;
-  ctx.fillRect(width * 0.42, targetH * 0.49, width * 0.16, Math.max(4, Math.round((6 * width) / 1080)));
-  ctx.restore();
+  await Promise.all(
+    motionSegs.map(async (seg) => {
+      const m = seg.runtimeMotion!;
+      const [primaryImg, secondaryImg, brollVideo] = await Promise.all([
+        loadImageAsset(m.imageUrl),
+        loadImageAsset(m.secondaryImageUrl),
+        m.videoBrollUrl && resolveEffectiveTemplateId(m, project.style) === 'broll_footage'
+          ? loadBrollVideoAsset(m.videoBrollUrl)
+          : Promise.resolve(null),
+      ]);
+      assetsMap.set(seg.id, { primaryImg, secondaryImg, brollVideo });
+    })
+  );
+
+  return assetsMap;
 }
 
 async function decodeUrlToAudioBuffer(
@@ -291,7 +173,6 @@ async function mixProjectMasterAudio(
 
     const offline = new OfflineCtx(2, totalSamples, sampleRate);
 
-    // 1. Original A-Roll Voice Runs (trimmed cleanly without cut glitches)
     if (sourceAudio) {
       const runs = buildContiguousMediaRuns(project.segments);
       for (const run of runs) {
@@ -301,8 +182,6 @@ async function mixProjectMasterAudio(
         const src = offline.createBufferSource();
         src.buffer = sourceAudio;
         const gain = offline.createGain();
-        gain.gain.setValueAtTime(1.0, Math.max(0, run.startSec));
-        // Tiny 10ms anti-click fade on run boundaries
         gain.gain.setValueAtTime(0.001, Math.max(0, run.startSec));
         gain.gain.linearRampToValueAtTime(1.0, Math.max(0, run.startSec) + 0.01);
         gain.gain.setValueAtTime(1.0, Math.max(0, run.startSec + playableDur - 0.01));
@@ -313,7 +192,6 @@ async function mixProjectMasterAudio(
       }
     }
 
-    // 2. Looping BGM with auto-ducking & fullscreen highlight swells
     if (bgmBuffer && project.style.bgmEnabled) {
       const bgmSrc = offline.createBufferSource();
       bgmSrc.buffer = bgmBuffer;
@@ -333,7 +211,6 @@ async function mixProjectMasterAudio(
       bgmSrc.start(0);
     }
 
-    // 3. Per-beat custom SFX
     if (project.style.sfxEnabled && sfxMap.size > 0) {
       const sfxVol = Math.max(0, Math.min(0.85, project.style.sfxVolume ?? 0.22));
       for (const seg of project.segments) {
@@ -381,7 +258,6 @@ async function loadHiddenVideoForSeek(blob: Blob): Promise<{
   video.playsInline = true;
   video.preload = 'auto';
   video.crossOrigin = 'anonymous';
-  // Keep inside live GPU compositor viewport at near-zero opacity so mobile Chrome/Safari never throttles frame decodes
   video.style.position = 'fixed';
   video.style.right = '0px';
   video.style.bottom = '0px';
@@ -399,7 +275,7 @@ async function loadHiddenVideoForSeek(blob: Blob): Promise<{
     };
     const onError = () => {
       cleanupListeners();
-      reject(new Error('Could not decode local video stream for export.'));
+      reject(new Error('Could not decode video stream for export.'));
     };
     const cleanupListeners = () => {
       video.removeEventListener('loadeddata', onLoaded);
@@ -411,7 +287,6 @@ async function loadHiddenVideoForSeek(blob: Blob): Promise<{
     video.load();
   });
 
-  // Prime first frame into GPU texture cache cleanly before export loop starts
   await seekVideoToTime(video, 0.01);
 
   return {
@@ -425,12 +300,29 @@ async function loadHiddenVideoForSeek(blob: Blob): Promise<{
   };
 }
 
-async function waitForDecodedVideoFrame(video: HTMLVideoElement): Promise<void> {
-  if (video.readyState >= 2) {
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  } else {
-    await sleep(16);
+async function seekVideoToTime(video: HTMLVideoElement, targetSec: number): Promise<void> {
+  const clamped = Math.max(0, Math.min(Math.max(0, (video.duration || 60) - 0.02), targetSec));
+  if (Math.abs(video.currentTime - clamped) < 0.004 && video.readyState >= 2) {
+    return;
   }
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      video.removeEventListener('seeked', onSeeked);
+      clearTimeout(timer);
+      resolve();
+    };
+    const onSeeked = () => finish();
+    const timer = window.setTimeout(finish, 1800);
+    video.addEventListener('seeked', onSeeked);
+    try {
+      video.currentTime = clamped;
+    } catch {
+      finish();
+    }
+  });
 }
 
 async function grabFreshVideoFrameSource(
@@ -456,37 +348,10 @@ async function grabFreshVideoFrameSource(
         };
       }
     } catch {
-      // Fallback cleanly to drawing <video> directly
+      // Fallback to direct <video>
     }
   }
   return { source: video, vw, vh, release: () => {} };
-}
-
-async function seekVideoToTime(video: HTMLVideoElement, targetSec: number): Promise<void> {
-  const clamped = Math.max(0, Math.min(Math.max(0, (video.duration || 60) - 0.02), targetSec));
-  if (Math.abs(video.currentTime - clamped) < 0.004 && video.readyState >= 2) {
-    return;
-  }
-  await new Promise<void>((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      video.removeEventListener('seeked', onSeeked);
-      clearTimeout(timer);
-      resolve();
-    };
-    const onSeeked = () => finish();
-    // Generous 1800ms safety timeout so mobile B-frame GOP decodes never get skipped prematurely
-    const timer = window.setTimeout(finish, 1800);
-    video.addEventListener('seeked', onSeeked);
-    try {
-      video.currentTime = clamped;
-    } catch {
-      finish();
-    }
-  });
-  await waitForDecodedVideoFrame(video);
 }
 
 function drawVideoCoverInRect(
@@ -545,18 +410,33 @@ function renderCompositeFrame(params: {
   frameIdx: number;
   fps: number;
   project: ReelProject;
+  activeSeg: TimelineSegment;
   videoSource: CanvasImageSource;
   videoW: number;
   videoH: number;
-  motionSnapshots: Map<string, HTMLImageElement[]>;
+  brollSource?: CanvasImageSource | null;
+  brollW?: number;
+  brollH?: number;
+  beatAssets?: LoadedBeatAssets;
 }) {
-  const { ctx, width, height, frameIdx, fps, project, videoSource, videoW, videoH, motionSnapshots } =
-    params;
-  const sec = frameIdx / fps;
-  const activeSeg: TimelineSegment =
-    project.segments.find((s) => sec >= s.startSec - 0.001 && sec < s.endSec) ||
-    project.segments[project.segments.length - 1];
+  const {
+    ctx,
+    width,
+    height,
+    frameIdx,
+    fps,
+    project,
+    activeSeg,
+    videoSource,
+    videoW,
+    videoH,
+    brollSource,
+    brollW,
+    brollH,
+    beatAssets,
+  } = params;
 
+  const sec = frameIdx / fps;
   const motion = activeSeg?.runtimeMotion;
   const isFullscreenMotion = Boolean(
     activeSeg?.type === 'motion_highlight' && motion?.mode === 'fullscreen'
@@ -568,11 +448,9 @@ function renderCompositeFrame(params: {
     activeSeg?.type === 'motion_highlight' && motion?.mode === 'overlay'
   );
 
+  const segDurSec = Math.max(0.4, (activeSeg?.endSec ?? project.durationSec) - (activeSeg?.startSec ?? 0));
   const segStartFrame = Math.round((activeSeg?.startSec ?? 0) * fps);
-  const segDurFrames = Math.max(
-    1,
-    Math.round(((activeSeg?.endSec ?? project.durationSec) - (activeSeg?.startSec ?? 0)) * fps)
-  );
+  const segDurFrames = Math.max(1, Math.round(segDurSec * fps));
   const localFrame = Math.max(0, frameIdx - segStartFrame);
   const segProgress = Math.min(1, localFrame / Math.max(1, segDurFrames));
 
@@ -580,37 +458,40 @@ function renderCompositeFrame(params: {
   ctx.fillStyle = '#0A0A0C';
   ctx.fillRect(0, 0, width, height);
 
-  const pickMotionSnapshot = (seg: TimelineSegment): HTMLImageElement | null => {
-    const imgs = motionSnapshots.get(seg.id);
-    if (!imgs || imgs.length === 0) return null;
-    const idx = Math.min(imgs.length - 1, Math.floor(segProgress * imgs.length));
-    return imgs[idx] || imgs[0] || null;
+  const drawNativeVisualTemplate = () => {
+    if (!motion) return;
+    const primaryMedia: CanvasImageSource | null =
+      brollSource || beatAssets?.primaryImg || null;
+    const pW = brollSource
+      ? brollW || 720
+      : beatAssets?.primaryImg?.naturalWidth || 720;
+    const pH = brollSource
+      ? brollH || 1280
+      : beatAssets?.primaryImg?.naturalHeight || 720;
+
+    drawVisualTemplateToCanvas({
+      ctx,
+      width,
+      height,
+      progress: segProgress,
+      durationSec: segDurSec,
+      motion,
+      style: project.style,
+      primaryMedia,
+      primaryMediaW: pW,
+      primaryMediaH: pH,
+      secondaryMedia: beatAssets?.secondaryImg || null,
+      secondaryMediaW: beatAssets?.secondaryImg?.naturalWidth || 720,
+      secondaryMediaH: beatAssets?.secondaryImg?.naturalHeight || 720,
+    });
   };
 
-  // LAYER 1: Fullscreen or Split-PiP Motion Background
+  // LAYER 1: Fullscreen or Split-PiP Native Visual Template (Photo / B-Roll / Chart / Collage)
   if ((isFullscreenMotion || isSplitPip) && motion) {
-    const snap = pickMotionSnapshot(activeSeg);
-    const camScale = 1 + 0.035 * segProgress;
-    if (snap) {
-      ctx.save();
-      ctx.translate(width / 2, (isSplitPip ? height * 0.275 : height / 2));
-      ctx.scale(camScale, camScale);
-      ctx.translate(-width / 2, -(isSplitPip ? height * 0.275 : height / 2));
-      ctx.drawImage(snap, 0, 0, width, height);
-      ctx.restore();
-    } else {
-      drawMotionFallbackCard(
-        ctx,
-        width,
-        height,
-        motion,
-        isSplitPip,
-        project.style.primaryAccent || '#6B2CF5'
-      );
-    }
+    drawNativeVisualTemplate();
   }
 
-  // LAYER 2: Speaker Video (Fullscreen A-Roll or Split-PiP Bottom Card)
+  // LAYER 2: Speaker Video (Fullscreen A-Roll or Split-PiP Bottom Card, ZERO slow ctx.filter!)
   if (!isFullscreenMotion) {
     if (isSplitPip) {
       const marginX = Math.round((40 * width) / 1080);
@@ -621,8 +502,8 @@ function renderCompositeFrame(params: {
 
       ctx.save();
       ctx.shadowColor = 'rgba(0,0,0,0.28)';
-      ctx.shadowBlur = Math.round((45 * width) / 1080);
-      ctx.shadowOffsetY = -Math.round((12 * width) / 1080);
+      ctx.shadowBlur = Math.round((40 * width) / 1080);
+      ctx.shadowOffsetY = -Math.round((10 * width) / 1080);
       ctx.fillStyle = '#0A0A0C';
       drawRoundedTopRect(ctx, marginX, pipTop, pipW, pipH, radius);
       ctx.fill();
@@ -631,9 +512,7 @@ function renderCompositeFrame(params: {
       ctx.save();
       drawRoundedTopRect(ctx, marginX, pipTop, pipW, pipH, radius);
       ctx.clip();
-      ctx.filter = 'contrast(1.05) saturate(1.06)';
       drawVideoCoverInRect(ctx, videoSource, videoW, videoH, marginX, pipTop, pipW, pipH);
-      ctx.filter = 'none';
       ctx.restore();
     } else {
       const zoomFrom = activeSeg?.zoomFrom ?? 1.0;
@@ -647,12 +526,9 @@ function renderCompositeFrame(params: {
       ctx.translate(width * 0.5 + panX, height * 0.42);
       ctx.scale(scale, scale);
       ctx.translate(-width * 0.5, -height * 0.42);
-      ctx.filter = 'contrast(1.05) saturate(1.06)';
       drawVideoCoverInRect(ctx, videoSource, videoW, videoH, 0, 0, width, height);
-      ctx.filter = 'none';
       ctx.restore();
 
-      // Cinematic dark gradient vignette for caption pop
       const grad = ctx.createLinearGradient(0, 0, 0, height);
       grad.addColorStop(0, 'rgba(0,0,0,0.12)');
       grad.addColorStop(0.36, 'rgba(0,0,0,0)');
@@ -663,12 +539,9 @@ function renderCompositeFrame(params: {
     }
   }
 
-  // LAYER 3A: Overlay Floating Motion Graphic
+  // LAYER 3A: Overlay Floating Visual Template
   if (isOverlayMotion && motion) {
-    const snap = pickMotionSnapshot(activeSeg);
-    if (snap) {
-      ctx.drawImage(snap, 0, 0, width, height);
-    }
+    drawNativeVisualTemplate();
   }
 
   // LAYER 3B: Mixed Typography Kinetic Captions
@@ -697,7 +570,7 @@ function renderCompositeFrame(params: {
       height,
       localFrame,
       type: activeSeg.transitionIn,
-      accentColor: project.style.primaryAccent || '#6B2CF5',
+      accentColor: project.style.primaryAccent || '#5546FF',
     });
   }
 }
@@ -714,12 +587,12 @@ async function resolveSupportedVideoConfig(preferredHigh: boolean): Promise<{
     ? [
         { width: 1080, height: 1920, codec: 'avc1.4d002a', bitrate: 6_500_000 },
         { width: 1080, height: 1920, codec: 'avc1.42E028', bitrate: 6_000_000 },
-        { width: 720, height: 1280, codec: 'avc1.4d001f', bitrate: 3_800_000 },
-        { width: 720, height: 1280, codec: 'avc1.42E01E', bitrate: 3_500_000 },
+        { width: 720, height: 1280, codec: 'avc1.4d001f', bitrate: 4_000_000 },
+        { width: 720, height: 1280, codec: 'avc1.42E01E', bitrate: 3_600_000 },
       ]
     : [
-        { width: 720, height: 1280, codec: 'avc1.4d001f', bitrate: 3_800_000 },
-        { width: 720, height: 1280, codec: 'avc1.42E01E', bitrate: 3_500_000 },
+        { width: 720, height: 1280, codec: 'avc1.4d001f', bitrate: 4_000_000 },
+        { width: 720, height: 1280, codec: 'avc1.42E01E', bitrate: 3_600_000 },
       ];
 
   for (const cand of candidates) {
@@ -731,11 +604,9 @@ async function resolveSupportedVideoConfig(preferredHigh: boolean): Promise<{
         bitrate: cand.bitrate,
         framerate: 30,
       });
-      if (support.supported) {
-        return cand;
-      }
+      if (support.supported) return cand;
     } catch {
-      // Try next H.264 profile
+      // Try next profile
     }
   }
   return null;
@@ -764,11 +635,11 @@ async function exportViaMediaRecorderFallback(params: {
   video: HTMLVideoElement;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
-  motionSnapshots: Map<string, HTMLImageElement[]>;
+  beatAssetsMap: Map<string, LoadedBeatAssets>;
   mixedAudio: AudioBuffer | null;
   onProgress: (p: BrowserExportProgress) => void;
 }): Promise<BrowserExportResult> {
-  const { project, video, canvas, ctx, motionSnapshots, mixedAudio, onProgress } = params;
+  const { project, video, canvas, ctx, beatAssetsMap, mixedAudio, onProgress } = params;
   const fps = 30;
   const totalSec = Math.max(0.5, project.durationSec);
   const totalFrames = Math.max(1, Math.ceil(totalSec * fps));
@@ -824,6 +695,15 @@ async function exportViaMediaRecorderFallback(params: {
     if (!isFullscreenMotion) {
       await seekVideoToTime(video, sourceSec);
     }
+    const assets = activeSeg ? beatAssetsMap.get(activeSeg.id) : undefined;
+    let brollGrab: { source: CanvasImageSource; vw: number; vh: number; release: () => void } | null = null;
+    if (assets?.brollVideo && activeSeg) {
+      const bv = assets.brollVideo.video;
+      const bSec = (sec - activeSeg.startSec) % Math.max(0.5, (bv.duration || 5) - 0.05);
+      await seekVideoToTime(bv, bSec);
+      brollGrab = await grabFreshVideoFrameSource(bv);
+    }
+
     const frameGrab = isFullscreenMotion
       ? { source: video, vw: 1080, vh: 1920, release: () => {} }
       : await grabFreshVideoFrameSource(video);
@@ -835,13 +715,18 @@ async function exportViaMediaRecorderFallback(params: {
         frameIdx,
         fps,
         project,
+        activeSeg,
         videoSource: frameGrab.source,
         videoW: frameGrab.vw,
         videoH: frameGrab.vh,
-        motionSnapshots,
+        brollSource: brollGrab?.source,
+        brollW: brollGrab?.vw,
+        brollH: brollGrab?.vh,
+        beatAssets: assets,
       });
     } finally {
       frameGrab.release();
+      brollGrab?.release();
     }
 
     const targetElapsedMs = ((frameIdx + 1) / fps) * 1000;
@@ -873,8 +758,8 @@ async function exportViaMediaRecorderFallback(params: {
 }
 
 /**
- * Verifies user payment unlock on Vercel/server, then renders final 1080x1920 MP4
- * entirely on the user's own device using WebCodecs + mp4-muxer (no server timeouts).
+ * Verifies user payment unlock, preloads real photos & B-roll videos cleanly,
+ * then renders pixel-identical Native Canvas 2D MP4 directly on user's phone or laptop.
  */
 export async function exportReelInBrowser(params: {
   project: ReelProject;
@@ -905,32 +790,15 @@ export async function exportReelInBrowser(params: {
     );
   }
 
-  onProgress({ progressPct: 8, stageLabel: 'Loading fonts & motion graphics...' });
+  onProgress({ progressPct: 8, stageLabel: 'Preparing fonts, photos & video clips...' });
   if (document.fonts?.ready) {
     await document.fonts.ready.catch(() => {});
   }
 
-  const videoBlob = await resolveVideoBlobForExport(project);
-
-  // Pre-rasterize motion graphics at 4 crisp keyframe checkpoints per motion segment (CORS-safe)
-  const motionSnapshots = new Map<string, HTMLImageElement[]>();
-  const motionSegs = project.segments.filter(
-    (s) => s.type === 'motion_highlight' && s.runtimeMotion
-  );
-  for (let i = 0; i < motionSegs.length; i++) {
-    const seg = motionSegs[i];
-    if (!seg.runtimeMotion) continue;
-    const dur = Math.max(0.4, seg.endSec - seg.startSec);
-    const checkpoints = [0.08, 0.36, 0.68, 0.94];
-    const imgs: HTMLImageElement[] = [];
-    for (const p of checkpoints) {
-      const img = await rasterizeMotionSnapshot(seg.runtimeMotion, seg.id, p, dur * p);
-      if (img) imgs.push(img);
-    }
-    if (imgs.length > 0) {
-      motionSnapshots.set(seg.id, imgs);
-    }
-  }
+  const [videoBlob, beatAssetsMap] = await Promise.all([
+    resolveVideoBlobForExport(project),
+    preloadBeatVisualAssets(project),
+  ]);
 
   onProgress({ progressPct: 16, stageLabel: 'Mixing voice, music & sound effects...' });
   const mixedAudio = await mixProjectMasterAudio(project, videoBlob);
@@ -960,7 +828,7 @@ export async function exportReelInBrowser(params: {
         video,
         canvas,
         ctx,
-        motionSnapshots,
+        beatAssetsMap,
         mixedAudio,
         onProgress,
       });
@@ -1048,9 +916,20 @@ export async function exportReelInBrowser(params: {
       if (!isFullscreenMotion) {
         await seekVideoToTime(video, sourceSec);
       }
+
+      const assets = activeSeg ? beatAssetsMap.get(activeSeg.id) : undefined;
+      let brollGrab: { source: CanvasImageSource; vw: number; vh: number; release: () => void } | null = null;
+      if (assets?.brollVideo && activeSeg) {
+        const bv = assets.brollVideo.video;
+        const bSec = (sec - activeSeg.startSec) % Math.max(0.5, (bv.duration || 5) - 0.05);
+        await seekVideoToTime(bv, bSec);
+        brollGrab = await grabFreshVideoFrameSource(bv);
+      }
+
       const frameGrab = isFullscreenMotion
         ? { source: video, vw: 1080, vh: 1920, release: () => {} }
         : await grabFreshVideoFrameSource(video);
+
       try {
         renderCompositeFrame({
           ctx,
@@ -1059,13 +938,18 @@ export async function exportReelInBrowser(params: {
           frameIdx,
           fps,
           project,
+          activeSeg,
           videoSource: frameGrab.source,
           videoW: frameGrab.vw,
           videoH: frameGrab.vh,
-          motionSnapshots,
+          brollSource: brollGrab?.source,
+          brollW: brollGrab?.vw,
+          brollH: brollGrab?.vh,
+          beatAssets: assets,
         });
       } finally {
         frameGrab.release();
+        brollGrab?.release();
       }
 
       const vf = new VideoFrame(canvas, {
@@ -1088,7 +972,6 @@ export async function exportReelInBrowser(params: {
     await videoEncoder.flush();
     videoEncoder.close();
 
-    // Encode mixed stereo AAC track in crisp 1024-sample frames
     if (audioEncoder && mixedAudio) {
       onProgress({ progressPct: 91, stageLabel: 'Encoding studio audio mix...' });
       const chCount = mixedAudio.numberOfChannels;
@@ -1140,6 +1023,9 @@ export async function exportReelInBrowser(params: {
     };
   } finally {
     cleanup();
+    for (const assets of beatAssetsMap.values()) {
+      assets.brollVideo?.cleanup();
+    }
   }
 }
 

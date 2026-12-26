@@ -10,7 +10,7 @@
   },
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|media/|renders/).*)",
+      "source": "/((?!api/|assets/|media/|renders/|samples/).*)",
       "destination": "/index.html"
     }
   ]

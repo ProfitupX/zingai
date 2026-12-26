@@ -47,6 +47,7 @@ import {
   renderReelToMp4,
 } from './remotionRenderer';
 import { extractStyleFromReferenceVideo } from './styleExtractor';
+import { extractStyleFromKeyframesBase64 } from './serverlessStyleExtractor';
 import {
   adminAdjustUserWallet,
   adminApprovePaymentProof,
@@ -193,8 +194,9 @@ app.delete('/api/projects/:id', (req, res) => {
 app.post('/api/style/extract', upload.single('referenceVideo'), async (req, res) => {
   const refPath = req.file?.path;
   try {
-    if (!IS_LOCAL_SERVER) {
-      res.status(403).json({ error: 'Reference Style Cloner is reserved for Owner Local Mode.' });
+    if (Array.isArray(req.body?.framesBase64) && req.body.framesBase64.length > 0) {
+      const style = await extractStyleFromKeyframesBase64(req.body.framesBase64);
+      res.json({ style });
       return;
     }
     if (!refPath) {
@@ -220,6 +222,34 @@ app.post('/api/style/extract', upload.single('referenceVideo'), async (req, res)
     if (refPath) {
       fs.unlink(refPath, () => {});
     }
+  }
+});
+
+app.get('/api/media-proxy', async (req, res) => {
+  const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  const allowedHosts = ['pexels.com', 'cdn.pixabay.com', 'pixabay.com', 'upload.wikimedia.org', 'commons.wikimedia.org', 'archive.org'];
+  let allowed = false;
+  try {
+    const u = new URL(rawUrl);
+    allowed = allowedHosts.some((h) => u.hostname.toLowerCase() === h || u.hostname.toLowerCase().endsWith(`.${h}`));
+  } catch {
+    allowed = false;
+  }
+  if (!rawUrl || !allowed) {
+    res.status(400).json({ error: 'Invalid media proxy URL' });
+    return;
+  }
+  try {
+    const upstream = await fetch(rawUrl, { signal: AbortSignal.timeout(15000), redirect: 'follow' });
+    if (!upstream.ok) {
+      res.status(upstream.status).end();
+      return;
+    }
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp4');
+    res.status(upstream.status).send(Buffer.from(await upstream.arrayBuffer()));
+  } catch {
+    res.status(502).json({ error: 'Media proxy failed' });
   }
 });
 
@@ -288,12 +318,7 @@ app.post('/api/sfx/upload', upload.single('audioFile'), async (req, res) => {
  */
 app.post('/api/motion/regenerate', async (req, res) => {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      res.status(500).json({ error: 'GEMINI_API_KEY is missing in .env' });
-      return;
-    }
-
+    const apiKey = process.env.GEMINI_API_KEY || '';
     const { segment, brief, imageQuery, style } = req.body as {
       segment?: ReelProject['segments'][number];
       brief?: string;
@@ -311,9 +336,13 @@ app.post('/api/motion/regenerate', async (req, res) => {
       runtimeMotion: {
         mode: segment.runtimeMotion?.mode || 'split_pip',
         label: brief?.trim() || segment.runtimeMotion?.label || 'Motion Highlight',
-        bgColor: segment.runtimeMotion?.bgColor || style?.cardBgColor || '#131126',
-        html: '',
-        css: '',
+        bgColor: segment.runtimeMotion?.bgColor || style?.cardBgColor || '#EFECE6',
+        templateId: segment.runtimeMotion?.templateId,
+        headline: brief?.trim() || segment.runtimeMotion?.headline || segment.runtimeMotion?.label,
+        subline: segment.runtimeMotion?.subline,
+        metricValue: segment.runtimeMotion?.metricValue,
+        badgeText: segment.runtimeMotion?.badgeText,
+        mediaQuery: imageQuery?.trim() || segment.runtimeMotion?.mediaQuery,
       },
     };
     const fallbackBrief =
@@ -409,12 +438,7 @@ app.post('/api/captions', async (req, res) => {
  */
 app.post('/api/motion', async (req, res) => {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      res.status(500).json({ error: 'GEMINI_API_KEY is missing in .env' });
-      return;
-    }
-
+    const apiKey = process.env.GEMINI_API_KEY || '';
     const body = (req.body || {}) as {
       segments?: ReelProject['segments'];
       briefs?: Record<string, string>;

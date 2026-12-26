@@ -1,133 +1,219 @@
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
-import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
-import { RuntimeMotionCode } from '../../types/timeline';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  AbsoluteFill,
+  OffthreadVideo,
+  getRemotionEnvironment,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion';
+import { apiUrl } from '../../lib/apiClient';
+import { drawVisualTemplateToCanvas, resolveEffectiveTemplateId } from '../../lib/visualTemplateEngine';
+import { DEFAULT_STYLE_DNA, RuntimeMotionCode, StyleDNA } from '../../types/timeline';
 
 interface RuntimeMotionFrameProps {
   id: string;
   motion: RuntimeMotionCode;
+  style?: StyleDNA;
   splitPip?: boolean;
   mediaBaseUrl?: string;
 }
 
-/** Strips unsafe scripts/handlers, blocks arbitrary remote hotlinks, and resolves local /media assets for Remotion */
-function sanitizeRuntimeHtml(html: string, mediaBaseUrl?: string): string {
-  const safeTags = (html || '')
-    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
-    .replace(/\son\w+\s*=\s*(['"]).*?\1/gi, '')
-    .replace(/javascript:/gi, '');
-
-  return safeTags.replace(/<img\b([^>]*)>/gi, (full, attrs) => {
-    const srcMatch = /\bsrc\s*=\s*(['"])([^'"]+)\1/i.exec(attrs);
-    if (!srcMatch) return '';
-    const srcVal = srcMatch[2].trim();
-    const isSafeLocal =
-      srcVal.startsWith('data:image/') ||
-      srcVal.startsWith('/media/') ||
-      /^http:\/\/(127\.0\.0\.1|localhost):\d+\/media\//i.test(srcVal);
-    if (!isSafeLocal) return '';
-    if (mediaBaseUrl && srcVal.startsWith('/')) {
-      return full.replace(srcMatch[0], `src=${srcMatch[1]}${mediaBaseUrl}${srcVal}${srcMatch[1]}`);
-    }
-    return full;
-  });
-}
-
-function sanitizeRuntimeCss(css: string, scopeClass: string): string {
-  const clean = (css || '')
-    .replace(/@import[^;]*;/gi, '')
-    .replace(/url\((['"]?)https?:\/\/[^)]*\)/gi, 'none');
-
-  // Replace global selectors so AI styles never leak out to the Studio editor UI
-  const scoped = clean
-    .replace(/\b:root\b/g, `.${scopeClass}`)
-    .replace(/\bbody\b/g, `.${scopeClass}`)
-    .replace(/\bhtml\b/g, `.${scopeClass}`)
-    .replace(/(^|[},])\s*\*\s*(?=[,{])/g, `$1 .${scopeClass} *`);
-
-  return `
-    .${scopeClass} svg g, .${scopeClass} svg path, .${scopeClass} svg circle, .${scopeClass} svg rect, .${scopeClass} svg polygon {
-      transform-box: fill-box;
-    }
-    ${scoped}
-  `;
+function resolveMediaAsset(url: string | undefined, mediaBaseUrl?: string): string | undefined {
+  if (!url) return undefined;
+  const val = url.trim();
+  if (!val) return undefined;
+  if (val.startsWith('data:') || val.startsWith('blob:') || /^https?:\/\//i.test(val)) {
+    return val;
+  }
+  if (mediaBaseUrl && val.startsWith('/')) {
+    return `${mediaBaseUrl}${val}`;
+  }
+  return apiUrl(val);
 }
 
 export const RuntimeMotionFrame: React.FC<RuntimeMotionFrameProps> = ({
   id,
   motion,
+  style = DEFAULT_STYLE_DNA,
   splitPip = false,
   mediaBaseUrl,
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
-  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const scopeClass = useMemo(
-    () => `rm-scope-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`,
-    [id]
-  );
+  const primaryImageUrl = resolveMediaAsset(motion.imageUrl, mediaBaseUrl);
+  const secondaryImageUrl = resolveMediaAsset(motion.secondaryImageUrl, mediaBaseUrl);
+  const brollUrl = resolveMediaAsset(motion.videoBrollUrl, mediaBaseUrl);
 
-  const safeHtml = useMemo(
-    () => sanitizeRuntimeHtml(motion.html, mediaBaseUrl),
-    [motion.html, mediaBaseUrl]
-  );
-  const safeCss = useMemo(
-    () => sanitizeRuntimeCss(motion.css, scopeClass),
-    [motion.css, scopeClass]
-  );
+  const [primaryImg, setPrimaryImg] = useState<HTMLImageElement | null>(null);
+  const [secondaryImg, setSecondaryImg] = useState<HTMLImageElement | null>(null);
 
-  // Sync every CSS @keyframe animation deterministically to Remotion's exact frame
-  useLayoutEffect(() => {
-    const el = containerRef.current;
-    if (!el || typeof el.getAnimations !== 'function') return;
-    const currentMs = (frame / fps) * 1000;
-    const anims = el.getAnimations({ subtree: true });
-    for (const anim of anims) {
-      try {
-        anim.pause();
-        anim.currentTime = currentMs;
-      } catch {
-        // Ignore non-scrubbable animations
-      }
+  useEffect(() => {
+    if (!primaryImageUrl) {
+      setPrimaryImg(null);
+      return;
     }
-  }, [frame, fps, safeHtml, safeCss]);
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!cancelled) setPrimaryImg(img);
+    };
+    img.onerror = () => {
+      if (!cancelled) setPrimaryImg(null);
+    };
+    img.src = primaryImageUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [primaryImageUrl]);
 
-  const progress = Math.min(1, frame / Math.max(1, durationInFrames - 1));
-  const subtleCam = interpolate(frame, [0, Math.max(30, durationInFrames)], [1.0, 1.035]);
+  useEffect(() => {
+    if (!secondaryImageUrl) {
+      setSecondaryImg(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!cancelled) setSecondaryImg(img);
+    };
+    img.onerror = () => {
+      if (!cancelled) setSecondaryImg(null);
+    };
+    img.src = secondaryImageUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [secondaryImageUrl]);
+
+  const effectiveTemplate = useMemo(
+    () => resolveEffectiveTemplateId(motion, style),
+    [motion, style]
+  );
+  const hasBrollVideoLayer = Boolean(brollUrl && effectiveTemplate === 'broll_footage');
   const isOverlay = motion.mode === 'overlay';
+  const durationSec = Math.max(0.4, durationInFrames / Math.max(1, fps));
+  const progress = Math.min(1, frame / Math.max(1, durationInFrames - 1));
+  const isRenderingRemotion = getRemotionEnvironment().isRendering;
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // When a real looping B-Roll <OffthreadVideo> renders underneath, skip double-drawing photo frame over it
+    drawVisualTemplateToCanvas({
+      ctx,
+      width: canvas.width,
+      height: canvas.height,
+      progress,
+      durationSec,
+      motion: hasBrollVideoLayer
+        ? { ...motion, templateId: 'minimal_typographic_cut', badgeText: motion.badgeText }
+        : motion,
+      style,
+      primaryMedia: hasBrollVideoLayer ? null : primaryImg,
+      primaryMediaW: primaryImg?.naturalWidth || 720,
+      primaryMediaH: primaryImg?.naturalHeight || 720,
+      secondaryMedia: secondaryImg,
+      secondaryMediaW: secondaryImg?.naturalWidth || 720,
+      secondaryMediaH: secondaryImg?.naturalHeight || 720,
+    });
+  }, [
+    id,
+    frame,
+    fps,
+    progress,
+    durationSec,
+    motion,
+    style,
+    primaryImg,
+    secondaryImg,
+    hasBrollVideoLayer,
+  ]);
 
   return (
     <AbsoluteFill
       style={{
-        backgroundColor: isOverlay ? 'transparent' : motion.bgColor || '#121114',
+        backgroundColor: isOverlay ? 'transparent' : motion.bgColor || style.cardBgColor || '#17143A',
         overflow: 'hidden',
         pointerEvents: 'none',
       }}
     >
-      <style>{safeCss}</style>
-      <div
-        ref={containerRef}
-        className={scopeClass}
-        style={
-          {
+      {/* Real Looping B-Roll Footage Layer (when template is broll_footage) */}
+      {hasBrollVideoLayer && brollUrl && (
+        <div
+          style={
+            splitPip
+              ? {
+                  position: 'absolute',
+                  left: '66px',
+                  right: '66px',
+                  top: '68px',
+                  height: '870px',
+                  borderRadius: '42px',
+                  overflow: 'hidden',
+                  border: `4px solid ${style.primaryAccent || '#5546FF'}`,
+                  boxShadow: '0 18px 40px rgba(0,0,0,0.32)',
+                }
+              : isOverlay
+              ? {
+                  position: 'absolute',
+                  left: '210px',
+                  right: '210px',
+                  top: '95px',
+                  height: '390px',
+                  borderRadius: '34px',
+                  overflow: 'hidden',
+                  border: '4px solid #FFFFFF',
+                  boxShadow: '0 24px 42px rgba(0,0,0,0.42)',
+                }
+              : {
+                  position: 'absolute',
+                  inset: 0,
+                }
+          }
+        >
+          {isRenderingRemotion ? (
+            <OffthreadVideo
+              src={brollUrl}
+              muted
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          ) : (
+            <video
+              src={brollUrl}
+              muted
+              autoPlay
+              loop
+              playsInline
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Pixel-Identical Native Canvas 2D Template Layer */}
+      {!hasBrollVideoLayer && (
+        <canvas
+          ref={canvasRef}
+          width={1080}
+          height={1920}
+          style={{
             position: 'absolute',
             inset: 0,
             width: '100%',
-            height: splitPip ? '55%' : '100%',
-            display: 'flex',
-            alignItems: isOverlay ? 'flex-start' : 'center',
-            justifyContent: 'center',
-            paddingTop: isOverlay ? '160px' : '0',
-            color: isOverlay ? '#FFFFFF' : '#121114',
-            fontFamily: "'Inter', sans-serif",
-            transform: isOverlay ? undefined : `scale(${subtleCam})`,
-            '--p': progress.toFixed(4),
-            '--t': (frame / fps).toFixed(4),
-          } as React.CSSProperties
-        }
-        dangerouslySetInnerHTML={{ __html: safeHtml }}
-      />
+            height: '100%',
+            pointerEvents: 'none',
+          }}
+        />
+      )}
     </AbsoluteFill>
   );
 };

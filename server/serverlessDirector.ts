@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
-import { buildStyledVectorFallback } from '../src/lib/motionFallback.js';
+import {
+  buildStyledVectorFallback,
+  pickDefaultTemplateForStyle,
+} from '../src/lib/motionFallback.js';
 import { ensureMixedTypography } from '../src/types/captionTemplates.js';
 import { WORLDWIDE_EDITING_PRESETS } from '../src/types/editingStyles.js';
 import { resolveLanguagePreset } from '../src/types/languages.js';
@@ -12,9 +15,10 @@ import {
   StyleDNA,
   TimelineSegment,
   TransitionType,
+  VisualTemplateId,
   WordStyle,
 } from '../src/types/timeline.js';
-import { fetchMotionGraphicPhotoInline } from './serverlessImages.js';
+import { fetchBrollVideoUrl, fetchMotionGraphicPhotoInline } from './serverlessImages.js';
 
 export interface SilenceGap {
   startSec: number;
@@ -66,7 +70,18 @@ export const VALID_WORD_STYLES: WordStyle[] = [
   'shadow_3d',
 ];
 
-export const VALID_TRANSITIONS: TransitionType[] = [
+export const VALID_VISUAL_TEMPLATES: VisualTemplateId[] = [
+  'photo_spotlight',
+  'broll_footage',
+  'collage_triptych',
+  'grid_stat_card',
+  'red_marker_statement',
+  'progress_checklist',
+  'split_comparison_vs',
+  'minimal_typographic_cut',
+];
+
+const VALID_TRANSITIONS: TransitionType[] = [
   'none',
   'light_sweep',
   'whip_zoom',
@@ -250,7 +265,12 @@ const STAGE1B_DIRECTOR_SCHEMA = {
           panXFrom: { type: 'NUMBER' },
           panXTo: { type: 'NUMBER' },
           motionMode: { type: 'STRING', enum: ['fullscreen', 'split_pip', 'overlay'] },
+          templateId: { type: 'STRING', enum: VALID_VISUAL_TEMPLATES },
           motionLabel: { type: 'STRING' },
+          headline: { type: 'STRING' },
+          subline: { type: 'STRING' },
+          metricValue: { type: 'STRING' },
+          badgeText: { type: 'STRING' },
           motionBrief: { type: 'STRING' },
           imageQuery: { type: 'STRING' },
           sfxQuery: { type: 'STRING' },
@@ -273,28 +293,6 @@ const STAGE1B_DIRECTOR_SCHEMA = {
               subImpact: { type: 'BOOLEAN' },
             },
           },
-        },
-      },
-    },
-  },
-};
-
-const STAGE2_MOTION_SCHEMA = {
-  type: 'OBJECT',
-  required: ['scenes'],
-  properties: {
-    scenes: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        required: ['segmentId', 'mode', 'label', 'bgColor', 'html', 'css'],
-        properties: {
-          segmentId: { type: 'STRING' },
-          mode: { type: 'STRING', enum: ['fullscreen', 'split_pip', 'overlay'] },
-          label: { type: 'STRING' },
-          bgColor: { type: 'STRING' },
-          html: { type: 'STRING' },
-          css: { type: 'STRING' },
         },
       },
     },
@@ -464,12 +462,15 @@ ${worldStyleCatalog}`
   const highlightGuidance =
     style.highlightFrequency === 'none'
       ? `VISUAL SEGMENTS: Set ALL segments to type="a_roll" (NO "motion_highlight").`
-      : `DYNAMIC MOTION GRAPHICS + EXACT FRAMED ENTITY IMAGES:
-- Keep spoken storytelling natural & connected (~55%-65% clean "a_roll" speaker captions) while weaving visual variety.
+      : `PRE-BUILT VISUAL TEMPLATES + REAL IMAGES & B-ROLL FOOTAGE:
+- Keep spoken storytelling natural & connected (~55%-65% clean "a_roll" speaker captions) while weaving curated visual cards.
 - Choose **${style.highlightFrequency === 'high' ? '3 to 5' : '2 to 4'}** key moments (1.5s to 2.5s each — NEVER brief <1.3s flashes) across the timeline for type="motion_highlight".
-- Prefer "motionMode": "split_pip" (keeps speaker visible at bottom) on most beats, and use "fullscreen" ONLY once or twice on strong climax points (avoid tiny floating "overlay" pills unless clearly additive).
-- Write vivid art-direction in "motionBrief".
-- CRITICAL EXACT PHOTO RULE FOR "imageQuery": ONLY fill "imageQuery" (2-4 English words) when the speaker literally names a **specific concrete product, brand, famous person, landmark, city, or hardware** (e.g. "OnePlus smartphone", "iPhone 16 Pro", "Tesla Cybertruck", "Burj Khalifa"). Leave "imageQuery": "" (empty!) for ALL abstract ideas, emotions, motivation, faith, courage, glory, mindset, or general verbs — animated SVG vector illustrations look 10x better than random stock photos!`;
+- Pick the best matching "templateId" from: [${VALID_VISUAL_TEMPLATES.join(', ')}] (match Sample 1 "progress_checklist"/"grid_stat_card", Sample 3 "red_marker_statement"/"grid_stat_card", Sample 4 "broll_footage"/"collage_triptych"/"minimal_typographic_cut", or "photo_spotlight"/"split_comparison_vs").
+- Fill concise "headline" (2-5 punch words), optional "subline" (3-6 words), optional "metricValue" (e.g. "10K", "100%", "+340%") & "badgeText" (1-2 uppercase words).
+- Prefer "motionMode": "split_pip" (keeps speaker visible at bottom) on most beats, and use "fullscreen" ONLY once or twice on climax points.
+- CRITICAL REAL PHOTO & B-ROLL RULE FOR "imageQuery":
+  * When using "broll_footage", "collage_triptych", or "photo_spotlight" for a **concrete scene, action, product, brand, famous person, landmark, or city** spoken aloud (e.g. "OnePlus smartphone", "Dubai skyline", "coding laptop desk"), write 2-4 crisp English search keywords in "imageQuery".
+  * Leave "imageQuery": "" (empty!) for pure stats/abstract concepts ("ease", "courage", "mindset", "growth") and use "red_marker_statement", "grid_stat_card", "progress_checklist", or "minimal_typographic_cut"!`;
 
   const typographyGuidance = cloned
     ? `STRICT 1:1 CLONE WORD STYLES: Use strictly [${allowedList.join(', ')}].`
@@ -708,6 +709,17 @@ export function buildContiguousTimelineFromWords(
         sfxQueries.set(headId, seg.sfxQuery.trim());
       }
 
+      const pickedTemplate: VisualTemplateId | undefined = VALID_VISUAL_TEMPLATES.includes(
+        seg.templateId
+      )
+        ? seg.templateId
+        : undefined;
+      const headline =
+        (typeof seg.headline === 'string' && seg.headline.trim()) ||
+        seg.motionLabel ||
+        headWords.slice(0, 4).map((w) => w.text).join(' ') ||
+        'Key Highlight';
+
       output.push({
         id: headId,
         type: beatType,
@@ -723,10 +735,14 @@ export function buildContiguousTimelineFromWords(
         _dropSegment: Boolean(seg.dropSegment),
         runtimeMotion: {
           mode: visualMode,
-          label: seg.motionLabel || 'Motion Highlight',
-          bgColor: style.cardBgColor || '#F7F1EB',
-          html: '',
-          css: '',
+          label: seg.motionLabel || headline,
+          bgColor: style.cardBgColor || '#EFECE6',
+          templateId: pickedTemplate,
+          headline,
+          subline: typeof seg.subline === 'string' ? seg.subline.trim() : undefined,
+          metricValue: typeof seg.metricValue === 'string' ? seg.metricValue.trim() : undefined,
+          badgeText: typeof seg.badgeText === 'string' ? seg.badgeText.trim() : undefined,
+          mediaQuery: typeof seg.imageQuery === 'string' ? seg.imageQuery.trim() : undefined,
         },
       });
 
@@ -761,6 +777,17 @@ export function buildContiguousTimelineFromWords(
       if (typeof seg.sfxQuery === 'string' && seg.sfxQuery.trim()) {
         sfxQueries.set(id, seg.sfxQuery.trim());
       }
+      const pickedTemplate: VisualTemplateId | undefined = VALID_VISUAL_TEMPLATES.includes(
+        seg.templateId
+      )
+        ? seg.templateId
+        : undefined;
+      const headline =
+        (typeof seg.headline === 'string' && seg.headline.trim()) ||
+        seg.motionLabel ||
+        enrichedWords.slice(0, 4).map((w) => w.text).join(' ') ||
+        'Key Highlight';
+
       output.push({
         id,
         type: beatType,
@@ -789,10 +816,14 @@ export function buildContiguousTimelineFromWords(
         runtimeMotion: wantsMotion
           ? {
               mode: visualMode,
-              label: seg.motionLabel || 'Motion Highlight',
-              bgColor: style.cardBgColor || '#F7F1EB',
-              html: '',
-              css: '',
+              label: seg.motionLabel || headline,
+              bgColor: style.cardBgColor || '#EFECE6',
+              templateId: pickedTemplate,
+              headline,
+              subline: typeof seg.subline === 'string' ? seg.subline.trim() : undefined,
+              metricValue: typeof seg.metricValue === 'string' ? seg.metricValue.trim() : undefined,
+              badgeText: typeof seg.badgeText === 'string' ? seg.badgeText.trim() : undefined,
+              mediaQuery: typeof seg.imageQuery === 'string' ? seg.imageQuery.trim() : undefined,
             }
           : undefined,
       });
@@ -969,9 +1000,9 @@ export function buildContiguousTimelineFromWords(
           picked.runtimeMotion = {
             mode,
             label: phrase,
-            bgColor: style.cardBgColor || '#17143A',
-            html: '',
-            css: '',
+            bgColor: style.cardBgColor || '#EFECE6',
+            templateId: pickDefaultTemplateForStyle(style, motionSeen + added, false, false),
+            headline: phrase,
           };
           if (!briefs.has(picked.id)) {
             briefs.set(
@@ -1029,13 +1060,13 @@ export function buildContiguousTimelineFromWords(
 }
 
 /**
- * Generates animated SVG / framed photo motion scenes in ONE single Gemini call (Stage 2).
- * Uses tiny __PHOTO_k__ placeholders in the prompt so base64 image payloads never bloat tokens.
+ * Resolves exact real Images & Stock B-Roll Video Footages for pre-built native templates.
+ * Zero fragile AI HTML/CSS codegen — renders pixel-identically on all mobile & desktop devices!
  */
 export async function generateRuntimeMotionScenesCore(
-  apiKey: string,
+  _apiKey: string,
   segments: TimelineSegment[],
-  briefs: Map<string, string>,
+  _briefs: Map<string, string>,
   style: StyleDNA,
   imageQueries: Map<string, string> = new Map(),
   photoResolver?: (query: string) => Promise<{ url: string; query: string } | null>
@@ -1053,163 +1084,71 @@ export async function generateRuntimeMotionScenesCore(
       return inline ? { url: inline.dataUrl, query: inline.query } : null;
     });
 
-  // Fetch at most 2 exact subject photos per Reel to keep payload lightweight & latency ~1s
-  const photoQueryJobs: Array<{ segIdx: number; query: string }> = [];
-  for (let i = 0; i < motionSegs.length && photoQueryJobs.length < 2; i++) {
-    const q = imageQueries.get(motionSegs[i].id)?.trim();
-    if (q) photoQueryJobs.push({ segIdx: i, query: q });
-  }
+  // Concurrently fetch up to 3 visual beats (real B-roll MP4 video footage + exact verified photos)
+  await Promise.all(
+    motionSegs.map(async (seg, idx) => {
+      const rm = seg.runtimeMotion;
+      const query = (imageQueries.get(seg.id) || rm?.mediaQuery || '').trim();
+      let resolvedPhotoUrl: string | null = rm?.imageUrl || null;
+      let resolvedVideoUrl: string | null = rm?.videoBrollUrl || null;
 
-  const resolvedPhotos: Array<{ url: string; query: string } | null> = new Array(
-    motionSegs.length
-  ).fill(null);
-
-  if (photoQueryJobs.length > 0) {
-    const results = await Promise.all(
-      photoQueryJobs.map((job) => resolver(job.query).catch(() => null))
-    );
-    photoQueryJobs.forEach((job, rIdx) => {
-      resolvedPhotos[job.segIdx] = results[rIdx];
-    });
-  }
-
-  const placeholderToUrl = new Map<string, string>();
-  const segIdxToPlaceholder = new Map<number, string>();
-
-  const sceneRequests = motionSegs.slice(0, 5).map((seg, idx) => {
-    const photo = resolvedPhotos[idx];
-    let photoPlaceholder: string | null = null;
-    if (photo?.url) {
-      photoPlaceholder = `__PHOTO_${idx}__`;
-      placeholderToUrl.set(photoPlaceholder, photo.url);
-      segIdxToPlaceholder.set(idx, photoPlaceholder);
-    }
-    return {
-      segmentId: seg.id,
-      durationSec: +(seg.endSec - seg.startSec).toFixed(2),
-      mode: seg.runtimeMotion?.mode || 'split_pip',
-      label: seg.runtimeMotion?.label || 'Highlight',
-      spokenText: seg.words.map((w) => w.text).join(' '),
-      brief:
-        briefs.get(seg.id) ||
-        seg.runtimeMotion?.label ||
-        'Animated editorial vector illustration',
-      photoPlaceholder,
-      photoSubject: photo?.query || null,
-    };
-  });
-
-  const motionModel = process.env.GEMINI_MOTION_MODEL || 'gemini-3-flash-preview';
-
-  try {
-    const prompt = `You are an elite Apple Keynote / Kurzgesagt / Linear Motion Graphics & Vector Illustration Director.
-Design concise, studio-quality animated SVG illustrations & CSS @keyframes scenes for these ${sceneRequests.length} vertical (1080x1920) Reel beats.
-
-PALETTE & FONTS:
-- Card Background: ${style.cardBgColor && !/^#(?:F|E|D)[0-9A-F]{5}$/i.test(style.cardBgColor) ? style.cardBgColor : '#17143A'} (rich dark contrast preferred)
-- Primary Accent: ${style.primaryAccent || '#5546FF'}
-- Secondary Neon Accent: ${style.secondaryAccent || '#BFFF0A'} (also #FF7BCA, #7FE3FF)
-- Fonts: 'Syne', 'Montserrat', 'Playfair Display', 'Space Grotesk', 'JetBrains Mono', 'Inter'
-
-SCENES TO ILLUSTRATE (ALL IN ONE RESPONSE):
-${JSON.stringify(sceneRequests)}
-
-RULES:
-1. WHEN \`photoPlaceholder\` IS NON-NULL (e.g. "__PHOTO_0__"):
-   - Embed \`<img class="hero-img" src="__PHOTO_0__" alt="" />\` (EXACT placeholder token, never alter it!) inside a stylish animated frame card + short headline + tiny decorative SVG accents.
-2. WHEN \`photoPlaceholder\` IS NULL:
-   - Write a crisp compact inline \`<svg width="480" height="290" viewBox="0 0 480 290">\` (8-12 clean shapes/gradients) + bold keyword pill/card.
-3. Keep each scene's html + css concise and self-contained (< 1400 chars per scene).
-4. CSS @KEYFRAMES: Use \`transform-box: fill-box; transform-origin: center;\`. Zero <script>, zero @import, zero external https:// URLs.
-5. LAYOUT:
-   - "split_pip": artwork centered cleanly in top half.
-   - "fullscreen": keep artwork & badge in upper 66% so bottom captions remain clear.
-   - "overlay": compact floating top badge.`;
-
-    const json = await callGeminiWithRetry(
-      apiKey,
-      motionModel,
-      {
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.45,
-          maxOutputTokens: 8192,
-          responseMimeType: 'application/json',
-          responseSchema: STAGE2_MOTION_SCHEMA,
-          thinkingConfig: { thinkingLevel: 'low' },
-        },
-      },
-      [motionModel, 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
-      42000
-    );
-
-    const txt = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (txt) {
-      const parsed = parseGeminiJson(txt);
-      if (Array.isArray(parsed.scenes)) {
-        for (let sIdx = 0; sIdx < parsed.scenes.length; sIdx++) {
-          const sc = parsed.scenes[sIdx];
-          const targetIdx = motionSegs.findIndex((m) => m.id === sc.segmentId);
-          const target = targetIdx >= 0 ? motionSegs[targetIdx] : undefined;
-          if (target && sc.html && sc.css) {
-            let finalHtml = String(sc.html);
-            let finalCss = String(sc.css);
-
-            // Replace short __PHOTO_k__ placeholder with real inline base64 data URL / local asset
-            for (const [token, realUrl] of placeholderToUrl.entries()) {
-              if (finalHtml.includes(token)) {
-                finalHtml = finalHtml.split(token).join(realUrl);
-              }
-            }
-            const expectedToken = segIdxToPlaceholder.get(targetIdx);
-            if (expectedToken) {
-              const expectedUrl = placeholderToUrl.get(expectedToken);
-              if (expectedUrl && !finalHtml.includes(expectedUrl)) {
-                finalHtml = `<div style="display:flex;flex-direction:column;align-items:center;gap:18px;"><img class="hero-img" src="${expectedUrl}" alt="" style="width:480px;height:320px;object-fit:cover;border-radius:28px;border:4px solid ${style.secondaryAccent || '#BFFF0A'};" />${finalHtml}</div>`;
-              }
-            }
-
-            if (!/@keyframes\s+/i.test(finalCss)) {
-              finalCss += `\n@keyframes cgPop{0%{opacity:0;transform:scale(0.9) translateY(18px)}100%{opacity:1;transform:scale(1) translateY(0)}}\n@keyframes cgFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}\nsvg,.hero-img{transform-box:fill-box;transform-origin:center;animation:cgPop 0.5s ease-out both, cgFloat 3s 0.5s ease-in-out infinite}`;
-            }
-
-            target.runtimeMotion = {
-              mode: ['fullscreen', 'split_pip', 'overlay'].includes(sc.mode)
-                ? sc.mode
-                : target.runtimeMotion?.mode || 'split_pip',
-              label: sc.label || target.runtimeMotion?.label || 'Highlight',
-              bgColor:
-                sc.bgColor ||
-                (style.cardBgColor && !/^#(?:F|E|D)[0-9A-F]{5}$/i.test(style.cardBgColor)
-                  ? style.cardBgColor
-                  : '#17143A'),
-              html: finalHtml,
-              css: finalCss,
-            };
-          }
+      if (query && idx < 3) {
+        const wantsBroll = rm?.templateId === 'broll_footage';
+        if (wantsBroll && !resolvedVideoUrl) {
+          resolvedVideoUrl = await fetchBrollVideoUrl(query).catch(() => null);
+        }
+        if (!resolvedPhotoUrl && (!wantsBroll || !resolvedVideoUrl)) {
+          const ph = await resolver(query).catch(() => null);
+          if (ph?.url) resolvedPhotoUrl = ph.url;
         }
       }
-    }
-  } catch (err) {
-    console.warn(
-      'Stage 2 motion scene gen fell back to styled vector cards:',
-      err instanceof Error ? err.message : err
-    );
-  }
 
-  for (let i = 0; i < motionSegs.length; i++) {
-    const seg = motionSegs[i];
-    if (!seg.runtimeMotion?.html || !seg.runtimeMotion?.css) {
+      const label =
+        rm?.headline ||
+        rm?.label ||
+        seg.words.slice(0, 3).map((w) => w.text).join(' ') ||
+        'Key Highlight';
+      const spokenText = rm?.subline || seg.words.slice(0, 7).map((w) => w.text).join(' ');
+
+      let finalTemplate =
+        rm?.templateId ||
+        pickDefaultTemplateForStyle(
+          style,
+          idx,
+          Boolean(resolvedPhotoUrl),
+          Boolean(resolvedVideoUrl)
+        );
+
+      // Promote gracefully if photo/video query didn't yield an exact match
+      if (finalTemplate === 'broll_footage' && !resolvedVideoUrl) {
+        finalTemplate = resolvedPhotoUrl
+          ? 'photo_spotlight'
+          : pickDefaultTemplateForStyle(style, idx, false, false);
+      } else if (finalTemplate === 'photo_spotlight' && !resolvedPhotoUrl) {
+        finalTemplate = pickDefaultTemplateForStyle(style, idx, false, false);
+      }
+
+      const cardBg =
+        finalTemplate === 'collage_triptych' || finalTemplate === 'broll_footage'
+          ? '#0D0D10'
+          : finalTemplate === 'red_marker_statement'
+            ? '#F3F2EE'
+            : style.cardBgColor || '#EFECE6';
+
       seg.runtimeMotion = buildStyledVectorFallback({
-        label: seg.runtimeMotion?.label || seg.words.slice(0, 3).map((w) => w.text).join(' ') || 'Key Insight',
-        spokenText: seg.words.map((w) => w.text).join(' '),
-        mode: seg.runtimeMotion?.mode || 'split_pip',
-        style,
-        variantSeed: i,
-        photoDataUrl: resolvedPhotos[i]?.url || null,
+        label,
+        spokenText,
+        mode: rm?.mode || (style.layoutMode === 'fullscreen_aroll' ? 'fullscreen' : 'split_pip'),
+        style: { ...style, cardBgColor: cardBg },
+        variantSeed: idx,
+        photoDataUrl: resolvedPhotoUrl,
+        videoBrollUrl: resolvedVideoUrl,
+        templateId: finalTemplate,
+        metricValue: rm?.metricValue,
+        badgeText: rm?.badgeText,
       });
-    }
-  }
+    })
+  );
 }
 
 /**

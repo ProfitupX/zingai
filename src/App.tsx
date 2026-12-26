@@ -49,11 +49,15 @@ import {
   saveLocalProjectSnapshot,
   saveLocalVideoBlob,
 } from './lib/localMediaStore';
-import { analyzeVideoWithServerlessPipeline } from './lib/browserAiClient';
+import {
+  analyzeVideoWithServerlessPipeline,
+  extractReferenceStyleInBrowser,
+} from './lib/browserAiClient';
 import {
   hydrateProjectBrowserAudio,
   normalizeUploadedAudioToBlobUrl,
 } from './lib/browserAudioPipeline';
+import { buildStyledVectorFallback } from './lib/motionFallback';
 import {
   fetchVideoUnlockForProject,
   getVideoPriceQuote,
@@ -446,23 +450,30 @@ export function App() {
     setIsExtractingStyle(true);
     setErrorMsg(null);
     try {
-      const formData = new FormData();
-      formData.append('referenceVideo', file);
-      const res = await fetch(apiUrl('/api/style/extract'), {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await parseApiJson<{ style: StyleDNA }>(res, 'Failed to extract reference style');
-      handleSelectStyle(data.style);
+      const useBrowserExtract = !IS_OWNER_LOCAL_MODE && !getApiBaseUrl();
+      let extractedStyle: StyleDNA;
+      if (useBrowserExtract) {
+        extractedStyle = await extractReferenceStyleInBrowser(file);
+      } else {
+        const formData = new FormData();
+        formData.append('referenceVideo', file);
+        const res = await fetch(apiUrl('/api/style/extract'), {
+          method: 'POST',
+          body: formData,
+        });
+        const data = await parseApiJson<{ style: StyleDNA }>(res, 'Failed to extract reference style');
+        extractedStyle = data.style;
+      }
+      handleSelectStyle(extractedStyle);
       if (user) {
-        await saveStylePresetToSupabase(user.id, data.style);
+        await saveStylePresetToSupabase(user.id, extractedStyle);
         if (profile) {
           const usage = await recordBusinessUsage({
             userId: user.id,
             currentProfile: profile,
             eventType: 'style_cloned',
             creditsDelta: 0,
-            description: `Cloned style DNA: ${data.style.presetName}`,
+            description: `Cloned style DNA: ${extractedStyle.presetName}`,
           });
           if (usage.profile) setProfile(usage.profile);
         }
@@ -770,36 +781,18 @@ export function App() {
   const toggleSegmentType = (seg: TimelineSegment) => {
     if (seg.type === 'a_roll') {
       const phrase = seg.words.slice(0, 3).map((w) => w.text).join(' ') || 'Highlight';
-      const accent = selectedStyle.primaryAccent || '#5546FF';
-      const neon = selectedStyle.secondaryAccent || '#BFFF0A';
       updateSegment({
         ...seg,
         type: 'motion_highlight',
         transitionIn: 'none',
-        runtimeMotion: seg.runtimeMotion || {
-          mode: 'split_pip',
-          label: phrase,
-          bgColor: selectedStyle.cardBgColor || '#17143A',
-          css: `
-            @keyframes popIn { 0% { opacity:0; transform: scale(0.84) translateY(20px); } 100% { opacity:1; transform: scale(1) translateY(0); } }
-            @keyframes ringDraw { 0% { stroke-dashoffset: 520; } 100% { stroke-dashoffset: 0; } }
-            @keyframes spinStar { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-            .wrap { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:36px; }
-            .ring { stroke-dasharray: 520; animation: ringDraw 1s ease-out both; }
-            .star { transform-box: fill-box; transform-origin: center; animation: spinStar 5s linear infinite; }
-            .h { font-family:'Montserrat',sans-serif; font-weight:900; font-size:56px; color:#FFFFFF; background:${accent}; border:3px solid #17143A; box-shadow:6px 6px 0 ${neon}; border-radius:20px; text-align:center; padding:16px 32px; animation: popIn 0.5s ease-out both; }
-          `,
-          html: `
-            <div class="wrap">
-              <svg width="260" height="220" viewBox="0 0 260 220" fill="none">
-                <rect x="20" y="16" width="220" height="188" rx="28" fill="#17143A" stroke="${neon}" stroke-width="5"/>
-                <circle class="ring" cx="130" cy="110" r="64" stroke="${accent}" stroke-width="10" stroke-linecap="round"/>
-                <path class="star" d="M130 74 L139 101 L166 110 L139 119 L130 146 L121 119 L94 110 L121 101 Z" fill="${neon}"/>
-              </svg>
-              <div class="h">${phrase}</div>
-            </div>
-          `,
-        },
+        runtimeMotion:
+          seg.runtimeMotion ||
+          buildStyledVectorFallback({
+            label: phrase,
+            spokenText: seg.words.map((w) => w.text).join(' '),
+            mode: selectedStyle.layoutMode === 'fullscreen_aroll' ? 'fullscreen' : 'split_pip',
+            style: selectedStyle,
+          }),
       });
       setInspectorTab('motion');
     } else {

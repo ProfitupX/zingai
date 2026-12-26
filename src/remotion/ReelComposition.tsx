@@ -225,6 +225,7 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
             <RuntimeMotionFrame
               id={segment.id}
               motion={motion}
+              style={project.style}
               splitPip={motion.mode === 'split_pip'}
               mediaBaseUrl={mediaBaseUrl}
             />
@@ -286,6 +287,7 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
                 <RuntimeMotionFrame
                   id={segment.id}
                   motion={motion}
+                  style={project.style}
                   splitPip={false}
                   mediaBaseUrl={mediaBaseUrl}
                 />
