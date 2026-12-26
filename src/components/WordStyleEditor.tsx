@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, CornerDownLeft } from 'lucide-react';
+import { CornerDownLeft, Plus, Trash2 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { CaptionWord, TimelineSegment, WordStyle } from '../types/timeline';
 
@@ -9,11 +9,20 @@ interface WordStyleEditorProps {
 }
 
 const STYLE_OPTIONS: Array<{ value: WordStyle; label: string; badge: string }> = [
-  { value: 'regular', label: 'Regular', badge: 'bg-zinc-700 text-white' },
-  { value: 'bold', label: 'Bold', badge: 'bg-zinc-200 text-black font-bold' },
-  { value: 'red_box', label: 'Red Box', badge: 'bg-[#E11D25] text-white font-bold' },
-  { value: 'script', label: 'Script', badge: 'bg-amber-500/20 text-amber-300 italic' },
-  { value: 'bold_underline', label: 'Underline', badge: 'bg-zinc-800 text-white border-b-2 border-[#E11D25]' },
+  { value: 'regular', label: 'Regular', badge: 'bg-[#F3ECE4] text-[#121114]' },
+  { value: 'bold', label: 'Bold', badge: 'bg-[#121114] text-white font-bold' },
+  { value: 'highlight_box', label: 'Accent Pill', badge: 'bg-[#6B2CF5] text-white font-bold' },
+  { value: 'lime_sticker', label: 'Lime Sticker', badge: 'bg-[#D4F458] text-[#121114] font-extrabold' },
+  { value: 'pink_glow', label: 'Pink Glow', badge: 'bg-[#121114] text-[#FA4CA5] font-bold' },
+  { value: 'serif_italic', label: 'Serif Italic', badge: 'bg-[#EDE6DC] text-[#6B2CF5] italic font-serif' },
+  { value: 'script', label: 'Script', badge: 'bg-[#FAF6F0] text-[#121114] italic border border-[#D5C9BC]' },
+  { value: 'underline', label: 'Brush Line', badge: 'bg-white text-[#121114] border-b-2 border-[#FA4CA5]' },
+  { value: 'circle_sketch', label: 'Sketch Ring', badge: 'bg-white text-[#121114] border border-[#6B2CF5] rounded-full' },
+  { value: 'outline_stroke', label: 'Outline', badge: 'bg-[#121114] text-white border border-white/40 font-black' },
+  { value: 'gradient_text', label: 'Gradient', badge: 'bg-gradient-to-r from-[#6B2CF5] to-[#FA4CA5] text-white font-bold' },
+  { value: 'shadow_3d', label: '3D Block', badge: 'bg-[#121114] text-[#D4F458] font-black' },
+  { value: 'mono_badge', label: 'Mono Chip', badge: 'bg-[#121114] text-[#D4F458] font-mono' },
+  { value: 'marker_highlight', label: 'Marker', badge: 'bg-[#D4F458]/70 text-[#121114] font-bold' },
 ];
 
 export const WordStyleEditor: React.FC<WordStyleEditorProps> = ({ segment, onChange }) => {
@@ -36,7 +45,7 @@ export const WordStyleEditor: React.FC<WordStyleEditorProps> = ({ segment, onCha
     const endSec = Math.min(segment.endSec, startSec + 0.35);
     const newWord: CaptionWord = {
       id: uuidv4(),
-      text: 'new',
+      text: 'word',
       startSec: +startSec.toFixed(2),
       endSec: +endSec.toFixed(2),
       style: 'regular',
@@ -52,45 +61,50 @@ export const WordStyleEditor: React.FC<WordStyleEditorProps> = ({ segment, onCha
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-          Tanglish Kinetic Words ({segment.words.length})
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[#121114]">
+          Words ({segment.words.length})
         </span>
         <button
           type="button"
           onClick={addWord}
-          className="inline-flex items-center gap-1 rounded-md bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700"
+          className="inline-flex items-center gap-1 rounded-full bg-[#121114] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#6B2CF5] transition"
         >
           <Plus className="h-3 w-3" /> Add Word
         </button>
       </div>
 
-      {/* Word pills */}
-      <div className="flex flex-wrap gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 max-h-48 overflow-y-auto">
+      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-[#E5DDD3] bg-[#FAF6F0] p-3 max-h-40 overflow-y-auto">
         {segment.words.length === 0 ? (
-          <p className="text-xs text-zinc-500">No caption words in this segment yet.</p>
+          <p className="text-xs text-[#6B645C]">No caption words in this beat yet.</p>
         ) : (
           segment.words.map((word) => {
             const isSelected = selectedWord?.id === word.id;
             const styleClass =
-              word.style === 'red_box'
-                ? 'bg-[#E11D25] text-white font-bold'
+              word.style === 'highlight_box'
+                ? 'bg-[#6B2CF5] text-white font-bold'
+                : word.style === 'lime_sticker'
+                ? 'bg-[#D4F458] text-[#121114] font-bold'
+                : word.style === 'pink_glow'
+                ? 'bg-[#121114] text-[#FA4CA5] font-bold'
+                : word.style === 'serif_italic'
+                ? 'bg-white text-[#6B2CF5] italic font-serif border border-[#E5DDD3]'
                 : word.style === 'script'
-                ? 'bg-zinc-800 text-amber-200 font-editorial-script text-sm'
-                : word.style === 'bold_underline'
-                ? 'bg-zinc-800 text-white font-bold border-b-2 border-[#E11D25]'
-                : word.style === 'bold'
-                ? 'bg-zinc-700 text-white font-bold'
-                : 'bg-zinc-800/80 text-zinc-200';
+                ? 'bg-[#D4F458]/50 text-[#121114] font-editorial-script text-sm'
+                : word.style === 'underline'
+                ? 'bg-white text-[#121114] font-bold border-b-2 border-[#FA4CA5]'
+                : word.style === 'bold' || word.style === 'shadow_3d' || word.style === 'outline_stroke'
+                ? 'bg-[#121114] text-white font-bold'
+                : 'bg-white text-[#121114] border border-[#E5DDD3]';
 
             return (
               <button
                 key={word.id}
                 type="button"
                 onClick={() => setSelectedWordId(word.id)}
-                className={`rounded-md px-2.5 py-1 text-xs transition ${styleClass} ${
-                  isSelected ? 'ring-2 ring-white ring-offset-1 ring-offset-zinc-950' : 'opacity-85 hover:opacity-100'
+                className={`rounded-lg px-2.5 py-1 text-xs transition ${styleClass} ${
+                  isSelected ? 'ring-2 ring-[#FA4CA5] ring-offset-1' : 'opacity-90 hover:opacity-100'
                 }`}
               >
                 {word.text}
@@ -101,27 +115,26 @@ export const WordStyleEditor: React.FC<WordStyleEditorProps> = ({ segment, onCha
         )}
       </div>
 
-      {/* Selected Word Inspector */}
       {selectedWord && (
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
+        <div className="rounded-2xl border border-[#E5DDD3] bg-[#FAF6F0] p-3.5 space-y-3">
+          <div className="flex items-center gap-2">
             <input
               type="text"
               value={selectedWord.text}
               onChange={(e) => updateWord(selectedWord.id, { text: e.target.value })}
-              className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm font-medium text-white focus:border-[#E11D25] focus:outline-none"
-              placeholder="Tanglish word..."
+              className="flex-1 rounded-xl border border-[#D5C9BC] bg-white px-3 py-1.5 text-sm font-medium text-[#121114] focus:border-[#6B2CF5] focus:outline-none"
+              placeholder="Caption word..."
             />
             <button
               type="button"
               onClick={() =>
                 updateWord(selectedWord.id, { lineBreakAfter: !selectedWord.lineBreakAfter })
               }
-              title="Break caption phrase after this word"
-              className={`rounded-lg border p-2 text-xs transition ${
+              title="Line break after this word"
+              className={`rounded-xl border p-2 text-xs transition ${
                 selectedWord.lineBreakAfter
-                  ? 'border-[#E11D25] bg-[#E11D25]/20 text-[#E11D25]'
-                  : 'border-zinc-700 bg-zinc-800 text-zinc-400 hover:text-white'
+                  ? 'border-[#6B2CF5] bg-[#6B2CF5] text-white'
+                  : 'border-[#D5C9BC] bg-white text-[#57524C]'
               }`}
             >
               <CornerDownLeft className="h-3.5 w-3.5" />
@@ -130,15 +143,15 @@ export const WordStyleEditor: React.FC<WordStyleEditorProps> = ({ segment, onCha
               type="button"
               onClick={() => deleteWord(selectedWord.id)}
               title="Delete word"
-              className="rounded-lg border border-zinc-700 bg-zinc-800 p-2 text-zinc-400 hover:border-red-500/60 hover:text-red-400"
+              className="rounded-xl border border-[#D5C9BC] bg-white p-2 text-[#57524C] hover:border-[#FA4CA5] hover:text-[#FA4CA5]"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
-              Typography Style
+            <label className="block text-[10px] font-bold uppercase text-[#6B645C] mb-1.5">
+              Typography Style (14 Styles)
             </label>
             <div className="grid grid-cols-3 gap-1.5">
               {STYLE_OPTIONS.map((opt) => (
@@ -146,10 +159,10 @@ export const WordStyleEditor: React.FC<WordStyleEditorProps> = ({ segment, onCha
                   key={opt.value}
                   type="button"
                   onClick={() => updateWord(selectedWord.id, { style: opt.value })}
-                  className={`rounded-md px-2 py-1.5 text-[11px] transition ${opt.badge} ${
+                  className={`rounded-lg px-2 py-1.5 text-[10px] transition ${opt.badge} ${
                     selectedWord.style === opt.value
-                      ? 'ring-2 ring-white'
-                      : 'opacity-70 hover:opacity-100'
+                      ? 'ring-2 ring-[#FA4CA5] ring-offset-1'
+                      : 'opacity-85 hover:opacity-100'
                   }`}
                 >
                   {opt.label}
@@ -160,7 +173,7 @@ export const WordStyleEditor: React.FC<WordStyleEditorProps> = ({ segment, onCha
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Start (sec)</label>
+              <label className="block text-[10px] font-semibold text-[#6B645C] mb-1">Start (sec)</label>
               <input
                 type="number"
                 step="0.05"
@@ -168,11 +181,11 @@ export const WordStyleEditor: React.FC<WordStyleEditorProps> = ({ segment, onCha
                 onChange={(e) =>
                   updateWord(selectedWord.id, { startSec: parseFloat(e.target.value) || 0 })
                 }
-                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-white"
+                className="w-full rounded-lg border border-[#D5C9BC] bg-white px-2 py-1 text-xs text-[#121114]"
               />
             </div>
             <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">End (sec)</label>
+              <label className="block text-[10px] font-semibold text-[#6B645C] mb-1">End (sec)</label>
               <input
                 type="number"
                 step="0.05"
@@ -180,7 +193,7 @@ export const WordStyleEditor: React.FC<WordStyleEditorProps> = ({ segment, onCha
                 onChange={(e) =>
                   updateWord(selectedWord.id, { endSec: parseFloat(e.target.value) || 0 })
                 }
-                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-white"
+                className="w-full rounded-lg border border-[#D5C9BC] bg-white px-2 py-1 text-xs text-[#121114]"
               />
             </div>
           </div>

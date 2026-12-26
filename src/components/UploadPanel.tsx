@@ -1,30 +1,94 @@
 import React, { useRef, useState } from 'react';
-import { Film, Loader2, Sparkles, Upload } from 'lucide-react';
-import { CaptionMode } from '../types/timeline';
+import {
+  ArrowRight,
+  Clock,
+  FolderOpen,
+  Globe,
+  Loader2,
+  Sparkles,
+  Trash2,
+  Upload,
+  Video,
+  Wand2,
+} from 'lucide-react';
+import { IS_OWNER_LOCAL_MODE, MAX_RAW_VIDEO_SECONDS } from '../lib/appMode';
+import { WORLDWIDE_EDITING_PRESETS } from '../types/editingStyles';
+import { MAJOR_LANGUAGE_PRESETS } from '../types/languages';
+import { CaptionMode, StyleDNA } from '../types/timeline';
+
+export interface SavedStyleItem {
+  id: string;
+  createdAt: string;
+  style: StyleDNA;
+}
+
+export interface SavedProjectItem {
+  id: string;
+  updatedAt: string;
+  title: string;
+  durationSec: number;
+  languageId: string;
+  presetName: string;
+}
 
 interface UploadPanelProps {
+  languageId: string;
+  onLanguageIdChange: (id: string) => void;
+  customLanguageName: string;
+  onCustomLanguageNameChange: (val: string) => void;
   captionMode: CaptionMode;
   onCaptionModeChange: (mode: CaptionMode) => void;
+  editingStyleId: string;
+  onEditingStyleIdChange: (id: string) => void;
+  selectedStyle: StyleDNA;
+  onSelectStyle: (style: StyleDNA) => void;
+  savedStyles: SavedStyleItem[];
+  onDeleteSavedStyle: (id: string) => void;
+  savedProjects: SavedProjectItem[];
+  onLoadSavedProject: (id: string) => void;
+  onDeleteSavedProject: (id: string) => void;
   removeSilences: boolean;
   onRemoveSilencesChange: (val: boolean) => void;
   isAnalyzing: boolean;
+  isExtractingStyle: boolean;
   onUploadFile: (file: File) => void;
+  onUploadReferenceStyle: (file: File) => void;
   onLoadDemo: () => void;
   hasProject: boolean;
 }
 
 export const UploadPanel: React.FC<UploadPanelProps> = ({
+  languageId,
+  onLanguageIdChange,
+  customLanguageName,
+  onCustomLanguageNameChange,
   captionMode,
   onCaptionModeChange,
+  editingStyleId,
+  onEditingStyleIdChange,
+  selectedStyle,
+  onSelectStyle,
+  savedStyles,
+  onDeleteSavedStyle,
+  savedProjects,
+  onLoadSavedProject,
+  onDeleteSavedProject,
   removeSilences,
   onRemoveSilencesChange,
   isAnalyzing,
+  isExtractingStyle,
   onUploadFile,
+  onUploadReferenceStyle,
   onLoadDemo,
   hasProject,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const refVideoInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+
+  const activeWorldPreset =
+    WORLDWIDE_EDITING_PRESETS.find((p) => p.id === editingStyleId) ||
+    WORLDWIDE_EDITING_PRESETS[0];
 
   const handleFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -33,6 +97,166 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Step 1: Worldwide AI Editing Style Selector */}
+      <div className="rounded-2xl border-2 border-[#17143A] bg-[#5546FF] p-4 text-white shadow-[4px_4px_0px_#17143A] space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#BFFF0A] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#17143A]">
+            <Wand2 className="h-3 w-3" /> Step 01 • Editing Style
+          </span>
+          <span className="text-[10px] font-bold text-[#7FE3FF]">Global AI Engine</span>
+        </div>
+
+        <h3 className="font-varen-display text-lg uppercase leading-none">
+          WORLDWIDE PRO{' '}
+          <span className="font-editorial-serif italic font-bold lowercase text-[#FF7BCA]">
+            editing
+          </span>{' '}
+          STYLES
+        </h3>
+        <p className="text-[11px] text-white/85 leading-snug">
+          Auto-matches the best global edit pace, real B-roll cutouts, typography &amp; unique music to your video.
+        </p>
+
+        <select
+          value={editingStyleId}
+          onChange={(e) => {
+            const nextId = e.target.value;
+            onEditingStyleIdChange(nextId);
+            const found = WORLDWIDE_EDITING_PRESETS.find((p) => p.id === nextId);
+            if (found) {
+              onSelectStyle({ ...selectedStyle, ...found.stylePatch });
+            }
+          }}
+          className="w-full rounded-xl border-2 border-[#17143A] bg-white px-2.5 py-2 text-xs font-extrabold text-[#17143A] focus:outline-none cursor-pointer"
+        >
+          {WORLDWIDE_EDITING_PRESETS.map((preset) => (
+            <option key={preset.id} value={preset.id}>
+              {preset.name} ({preset.regionTag})
+            </option>
+          ))}
+        </select>
+
+        <div className="rounded-xl border border-white/20 bg-[#17143A]/45 p-2.5 text-[10px] space-y-1">
+          <div className="flex items-center justify-between font-extrabold text-[#BFFF0A]">
+            <span>{activeWorldPreset.name}</span>
+            <span>{activeWorldPreset.badge}</span>
+          </div>
+          <p className="text-white/85 leading-snug">{activeWorldPreset.summary}</p>
+        </div>
+
+        {/* Owner Local Mode Only: Reference Video Cloner */}
+        {IS_OWNER_LOCAL_MODE && (
+          <div className="pt-2 border-t border-white/20 space-y-2">
+            <span className="block text-[9px] font-black uppercase tracking-wider text-[#BFFF0A]">
+              Owner Local Mode • Reference Video Tool
+            </span>
+            <input
+              ref={refVideoInputRef}
+              type="file"
+              accept="video/mp4,video/quicktime,video/webm,video/*"
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files?.[0]) onUploadReferenceStyle(e.target.files[0]);
+              }}
+            />
+            <button
+              type="button"
+              disabled={isExtractingStyle}
+              onClick={() => refVideoInputRef.current?.click()}
+              className="w-full flex items-center justify-center gap-1.5 rounded-full bg-[#17143A] px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+            >
+              {isExtractingStyle ? (
+                <Loader2 className="h-3 w-3 animate-spin text-[#BFFF0A]" />
+              ) : (
+                <Video className="h-3 w-3 text-[#BFFF0A]" />
+              )}
+              {isExtractingStyle ? 'Cloning Ref...' : 'Clone From Reference Reel'}
+            </button>
+            {savedStyles.length > 0 && (
+              <div className="space-y-1 max-h-20 overflow-y-auto">
+                {savedStyles.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-1 rounded bg-black/25 px-2 py-1 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => onSelectStyle({ ...item.style })}
+                      className="truncate text-left flex-1 hover:underline"
+                    >
+                      {item.style.presetName}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSavedStyle(item.id)}
+                      className="text-white/70 hover:text-[#BFFF0A]"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Step 2: Language Picker */}
+      <div className="rounded-2xl border-2 border-[#17143A] bg-white p-3.5 space-y-2.5 shadow-[3px_3px_0px_#17143A]">
+        <div className="flex items-center justify-between">
+          <label className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-[#17143A]">
+            <Globe className="h-3.5 w-3.5 text-[#5546FF]" />
+            Step 02 • Caption Language
+          </label>
+        </div>
+
+        <select
+          value={languageId}
+          onChange={(e) => onLanguageIdChange(e.target.value)}
+          className="w-full rounded-xl border-2 border-[#17143A]/20 bg-[#F4F2FF] px-2.5 py-2 text-xs font-bold text-[#17143A] focus:border-[#5546FF] focus:outline-none"
+        >
+          {MAJOR_LANGUAGE_PRESETS.map((lang) => (
+            <option key={lang.id} value={lang.id}>
+              {lang.label}
+            </option>
+          ))}
+          <option value="custom">Custom (Any World Language...)</option>
+        </select>
+
+        {languageId === 'custom' && (
+          <input
+            type="text"
+            value={customLanguageName}
+            onChange={(e) => onCustomLanguageNameChange(e.target.value)}
+            placeholder="e.g., Deutschlish, Russlish, Sinhaglish..."
+            className="w-full rounded-xl border-2 border-[#17143A]/20 bg-[#F4F2FF] px-2.5 py-1.5 text-xs text-[#17143A] focus:border-[#5546FF] focus:outline-none"
+          />
+        )}
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onCaptionModeChange('spoken_romanized')}
+            className={`rounded-full border border-[#17143A] px-2.5 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+              captionMode === 'spoken_romanized'
+                ? 'bg-[#17143A] text-[#BFFF0A]'
+                : 'bg-[#F4F2FF] text-[#17143A]'
+            }`}
+          >
+            Spoken Romanize
+          </button>
+          <button
+            type="button"
+            onClick={() => onCaptionModeChange('adapt_to_language')}
+            className={`rounded-full border border-[#17143A] px-2.5 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+              captionMode === 'adapt_to_language'
+                ? 'bg-[#5546FF] text-white'
+                : 'bg-[#F4F2FF] text-[#17143A]'
+            }`}
+          >
+            Translate &amp; Adapt
+          </button>
+        </div>
+      </div>
+
+      {/* Step 3: Upload Raw Video (Strict <= 60s Limit in SaaS Mode) */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -45,10 +269,10 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
           handleFiles(e.dataTransfer.files);
         }}
         onClick={() => !isAnalyzing && inputRef.current?.click()}
-        className={`relative cursor-pointer rounded-xl border-2 border-dashed p-5 text-center transition-all ${
+        className={`relative cursor-pointer rounded-2xl border-2 border-dashed p-4 text-center transition-all ${
           dragging
-            ? 'border-[#E11D25] bg-[#E11D25]/10'
-            : 'border-zinc-700/80 bg-zinc-900/60 hover:border-[#E11D25]/70 hover:bg-zinc-900'
+            ? 'border-[#5546FF] bg-[#5546FF]/15'
+            : 'border-[#17143A] bg-white hover:bg-[#BFFF0A]/15 shadow-[4px_4px_0px_#17143A]'
         }`}
       >
         <input
@@ -58,81 +282,90 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
           className="hidden"
           onChange={(e) => handleFiles(e.target.files)}
         />
-        <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-[#E11D25]/15 text-[#E11D25]">
+        <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#17143A] bg-[#BFFF0A] text-[#17143A]">
           {isAnalyzing ? (
             <Loader2 className="h-5 w-5 animate-spin" />
           ) : (
             <Upload className="h-5 w-5" />
           )}
         </div>
-        <p className="text-sm font-semibold text-white">
-          {isAnalyzing ? 'AI Editing & Tanglish Gen...' : 'Upload Raw Video (9:16)'}
+        <p className="font-varen-display text-lg uppercase text-[#17143A]">
+          {isAnalyzing ? 'POLISHING & EDITING...' : 'UPLOAD RAW FOOTAGE'}
         </p>
-        <p className="mt-1 text-xs text-zinc-400">
+        <p className="mt-1 text-[11px] font-semibold text-[#17143A]/75">
           {isAnalyzing
-            ? 'Extracting speech, generating Tanglish captions & white cards...'
-            : 'Drag & drop MP4/MOV or click to browse'}
+            ? 'Cutting silences/stutters, picking visuals & audio...'
+            : 'Raw stutters, repeated words & pauses are removed automatically!'}
         </p>
-      </div>
 
-      {/* Caption Mode */}
-      <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5 space-y-3">
-        <div>
-          <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
-            AI Tanglish Mode
-          </label>
-          <div className="grid grid-cols-1 gap-1.5">
-            <button
-              type="button"
-              onClick={() => onCaptionModeChange('tanglish_spoken')}
-              className={`rounded-lg px-3 py-2 text-left text-xs transition ${
-                captionMode === 'tanglish_spoken'
-                  ? 'bg-[#E11D25] text-white font-semibold'
-                  : 'bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800'
-              }`}
-            >
-              <div>Spoken Tanglish / Tamil</div>
-              <div className="text-[10px] opacity-80 font-normal">
-                Tamil/Tanglish speech → clean Tanglish captions
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => onCaptionModeChange('english_to_tanglish')}
-              className={`rounded-lg px-3 py-2 text-left text-xs transition ${
-                captionMode === 'english_to_tanglish'
-                  ? 'bg-[#E11D25] text-white font-semibold'
-                  : 'bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800'
-              }`}
-            >
-              <div>English → Tanglish Hook</div>
-              <div className="text-[10px] opacity-80 font-normal">
-                English speech → catchy creator Tanglish
-              </div>
-            </button>
+        {!IS_OWNER_LOCAL_MODE && (
+          <div className="mt-2.5 inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#C9C4FF] px-2.5 py-0.5 text-[10px] font-black text-[#17143A]">
+            <Clock className="h-3 w-3" /> Max {MAX_RAW_VIDEO_SECONDS}s Raw • ₹29 / ₹49 / ₹79
           </div>
-        </div>
+        )}
 
-        <label className="flex items-center justify-between cursor-pointer pt-1">
-          <span className="text-xs text-zinc-300">Auto-trim leading silence</span>
+        <label
+          onClick={(e) => e.stopPropagation()}
+          className="mt-3 flex items-center justify-center gap-2 cursor-pointer text-[11px] font-bold text-[#17143A]"
+        >
           <input
             type="checkbox"
             checked={removeSilences}
             onChange={(e) => onRemoveSilencesChange(e.target.checked)}
-            className="h-4 w-4 accent-[#E11D25] rounded"
+            className="h-3.5 w-3.5 accent-[#5546FF] rounded"
           />
+          Auto-cut silences, stutters &amp; retakes
         </label>
       </div>
+
+      {/* Recent Local Projects */}
+      {savedProjects.length > 0 && (
+        <div className="rounded-2xl border-2 border-[#17143A] bg-white p-3.5 space-y-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-[#17143A]">
+            <FolderOpen className="h-3.5 w-3.5 text-[#5546FF]" />
+            Saved Device Reels ({savedProjects.length})
+          </div>
+          <div className="space-y-1.5 max-h-32 overflow-y-auto">
+            {savedProjects.map((proj) => (
+              <div
+                key={proj.id}
+                className="flex items-center justify-between gap-1 rounded-xl border border-[#17143A]/20 bg-[#F4F2FF] px-2.5 py-1.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => onLoadSavedProject(proj.id)}
+                  className="text-left flex-1 truncate cursor-pointer"
+                >
+                  <div className="text-[11px] font-extrabold text-[#17143A] hover:text-[#5546FF] truncate">
+                    {proj.title}
+                  </div>
+                  <div className="text-[9px] font-semibold text-[#17143A]/65 truncate">
+                    {proj.languageId} • {proj.durationSec.toFixed(1)}s • {proj.presetName}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteSavedProject(proj.id)}
+                  className="text-[#17143A]/50 hover:text-[#FF5A3C] p-0.5 cursor-pointer"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {!hasProject && (
         <button
           type="button"
           onClick={onLoadDemo}
           disabled={isAnalyzing}
-          className="w-full flex items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 text-xs font-medium text-zinc-200 hover:border-zinc-500 hover:bg-zinc-800 transition"
+          className="w-full flex items-center justify-center gap-2 rounded-full border-2 border-[#17143A] bg-white px-3 py-2 text-xs font-extrabold text-[#17143A] hover:bg-[#BFFF0A] transition cursor-pointer"
         >
-          <Sparkles className="h-3.5 w-3.5 text-[#E11D25]" />
-          Preview Editorial Style Demo
+          <Sparkles className="h-3.5 w-3.5" />
+          Preview Interactive Demo
+          <ArrowRight className="h-3.5 w-3.5" />
         </button>
       )}
     </div>

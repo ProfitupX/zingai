@@ -1,150 +1,476 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Player, PlayerRef } from '@remotion/player';
 import {
+  ArrowRight,
+  Check,
+  Code2,
   Download,
   Eye,
   Film,
-  Layers,
+  LayoutDashboard,
+  Lock,
+  LogIn,
+  Menu,
+  Music,
+  Redo2,
   RefreshCw,
+  Save,
+  Settings,
   Sliders,
   Sparkles,
+  Undo2,
+  Upload,
+  UserPlus,
   Volume2,
+  Wallet,
+  X,
 } from 'lucide-react';
-import { v4 as uuidv4 } from 'uuid';
-import { CardInspector } from './components/CardInspector';
+import { CaptionTemplateGallery } from './components/CaptionTemplateGallery';
+import { AiEditPromptBar } from './components/AiEditPromptBar';
 import { ExportModal } from './components/ExportModal';
-import { UploadPanel } from './components/UploadPanel';
+import { GeneratingPsychologyOverlay } from './components/GeneratingPsychologyOverlay';
+import { ManualTimelineEditor } from './components/ManualTimelineEditor';
+import { RuntimeMotionInspector } from './components/RuntimeMotionInspector';
+import { UpiPaymentModal } from './components/UpiPaymentModal';
+import { SavedProjectItem, SavedStyleItem, UploadPanel } from './components/UploadPanel';
+import { VarenBurstIcon, VarenWordmark } from './components/VarenMotifs';
 import { WordStyleEditor } from './components/WordStyleEditor';
-import { ReelComposition } from './remotion/ReelComposition';
+import { useAuth } from './context/AuthContext';
+import { apiUrl, getApiBaseUrl } from './lib/apiClient';
 import {
+  IS_OWNER_LOCAL_MODE,
+  IS_SAAS_PRODUCTION,
+  MAX_RAW_VIDEO_SECONDS,
+} from './lib/appMode';
+import {
+  getLocalVideoObjectUrl,
+  saveLocalProjectSnapshot,
+  saveLocalVideoBlob,
+} from './lib/localMediaStore';
+import {
+  getVideoPriceQuote,
+  logReelMetadataToSupabase,
+  recordBusinessUsage,
+  saveStylePresetToSupabase,
+} from './lib/saasService';
+import { AuthPage } from './pages/AuthPage';
+import { BigVideoComingSoonPage } from './pages/BigVideoComingSoonPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { LandingPage, SaasRoute } from './pages/LandingPage';
+import { PricingPage } from './pages/PricingPage';
+const PromoMakerPage = React.lazy(() =>
+  import('./pages/PromoMakerPage').then((m) => ({ default: m.PromoMakerPage }))
+);
+import { SettingsPage } from './pages/SettingsPage';
+import { ReelComposition } from './remotion/ReelComposition';
+import { applyMixStylesToWords, CaptionTemplate } from './types/captionTemplates';
+import {
+  CaptionAnimationStyle,
   CaptionMode,
-  DEFAULT_STYLE_CONFIG,
+  DEFAULT_STYLE_DNA,
   ReelProject,
-  SfxType,
+  StyleDNA,
   TimelineSegment,
   TransitionType,
 } from './types/timeline';
 
-function createDemoProject(): ReelProject {
+type InspectorTab = 'templates' | 'words' | 'motion';
+
+const HASH_TO_ROUTE: Record<string, SaasRoute> = {
+  '': 'home',
+  '#/': 'home',
+  '#/pricing': 'pricing',
+  '#/login': 'login',
+  '#/signup': 'signup',
+  '#/forgot-password': 'forgot_password',
+  '#/dashboard': 'dashboard',
+  '#/studio': 'studio',
+  '#/big-video': 'big_video',
+  '#/settings': 'settings',
+  '#/promo-maker': 'promo_maker',
+};
+
+const ROUTE_TO_HASH: Record<SaasRoute, string> = {
+  home: '#/',
+  pricing: '#/pricing',
+  login: '#/login',
+  signup: '#/signup',
+  forgot_password: '#/forgot-password',
+  dashboard: '#/dashboard',
+  studio: '#/studio',
+  big_video: '#/big-video',
+  settings: '#/settings',
+  promo_maker: '#/promo-maker',
+};
+
+function createDemoProject(style: StyleDNA, languageId: string): ReelProject {
   return {
-    id: 'demo-editorial-reel',
-    title: 'Scripting Hook — Tanglish Demo',
+    id: 'demo-runtime-reel',
+    title: 'Runtime Editorial Demo',
     videoUrl: '',
     sourceVideoPath: '',
     fps: 30,
     width: 1080,
     height: 1920,
-    durationSec: 12,
-    sourceDurationSec: 12,
-    captionMode: 'tanglish_spoken',
-    style: { ...DEFAULT_STYLE_CONFIG },
+    durationSec: 6,
+    sourceDurationSec: 6,
+    languageId,
+    captionMode: 'spoken_romanized',
+    style: { ...style },
+    rawMaterialsPlan:
+      '2 short (2s-3s) runtime HTML/CSS/SVG motion highlights + custom caption typography templates.',
     segments: [
       {
         id: 'demo_1',
-        type: 'a_roll',
+        type: 'motion_highlight',
         startSec: 0,
-        endSec: 3.2,
+        endSec: 2.5,
         sourceStartSec: 0,
-        sourceEndSec: 3.2,
-        zoomFrom: 1.0,
-        zoomTo: 1.06,
-        transitionIn: 'none',
-        sfxIn: 'none',
-        words: [
-          { id: 'w1', text: 'Scripting', startSec: 0.1, endSec: 0.65, style: 'bold_underline' },
-          { id: 'w2', text: 'thaan unga', startSec: 0.65, endSec: 1.25, style: 'regular' },
-          { id: 'w3', text: 'content-a', startSec: 1.25, endSec: 1.8, style: 'red_box', lineBreakAfter: true },
-          { id: 'w4', text: 'hold', startSec: 1.8, endSec: 2.2, style: 'script' },
-          { id: 'w5', text: 'pannudha?', startSec: 2.2, endSec: 2.9, style: 'regular' },
-        ],
+        sourceEndSec: 2.5,
+        transitionIn: 'light_sweep',
+        words: [],
+        runtimeMotion: {
+          mode: 'fullscreen',
+          label: 'Viral Caption Hook',
+          bgColor: '#F7F1EB',
+          css: `
+            @keyframes popUp { 0% { opacity:0; transform: translateY(40px) scale(0.88); } 100% { opacity:1; transform: translateY(0) scale(1); } }
+            @keyframes drawStroke { 0% { stroke-dashoffset: 520; } 100% { stroke-dashoffset: 0; } }
+            .wrap { display:flex; flex-direction:column; align-items:center; gap:26px; padding:60px; }
+            .pill { background:#D4F458; color:#121114; font-family:'Inter',sans-serif; font-weight:800; font-size:26px; padding:12px 28px; border-radius:999px; letter-spacing:0.06em; animation: popUp 0.5s ease-out both; }
+            .h1 { font-family:'Montserrat',sans-serif; font-weight:900; font-size:90px; line-height:0.95; color:#121114; text-align:center; letter-spacing:-0.04em; animation: popUp 0.6s 0.12s ease-out both; }
+            .serif { font-family:'Playfair Display',serif; font-style:italic; color:#6B2CF5; }
+            .draw { stroke-dasharray:520; animation: drawStroke 1.1s 0.15s ease-out both; }
+          `,
+          html: `
+            <div class="wrap">
+              <div class="pill">✦ REFERENCE STYLE CLONED</div>
+              <svg width="210" height="210" viewBox="0 0 200 200">
+                <circle class="draw" cx="100" cy="100" r="76" fill="none" stroke="#6B2CF5" stroke-width="10"/>
+                <path class="draw" d="M60 105 C80 65, 120 65, 140 105 C120 145, 80 145, 60 105 Z" fill="none" stroke="#FA4CA5" stroke-width="8"/>
+                <circle cx="100" cy="105" r="14" fill="#121114"/>
+              </svg>
+              <div class="h1">WEAR WHAT FEELS <span class="serif">right.</span></div>
+            </div>
+          `,
+        },
       },
       {
         id: 'demo_2',
-        type: 'white_card',
-        startSec: 3.2,
-        endSec: 5.8,
-        sourceStartSec: 3.2,
-        sourceEndSec: 5.8,
-        transitionIn: 'light_sweep',
-        sfxIn: 'whoosh_pop',
-        words: [],
-        cardData: {
-          variant: 'stat_3d_card',
-          showGrid: true,
-          topText: 'namma ippo',
-          heroStat: '10K',
-          highlightText: '10K',
-          bottomText: 'followers cross pannitom!',
-        },
-      },
-      {
-        id: 'demo_3',
-        type: 'white_card',
-        startSec: 5.8,
-        endSec: 8.6,
-        sourceStartSec: 5.8,
-        sourceEndSec: 8.6,
-        transitionIn: 'light_sweep',
-        sfxIn: 'pop',
-        words: [],
-        cardData: {
-          variant: 'icon_card',
-          showGrid: false,
-          icon: 'document_search',
-          highlightText: 'scripting',
-          bottomText: 'secret-a simple-a solren',
-        },
-      },
-      {
-        id: 'demo_4',
-        type: 'white_card',
-        startSec: 8.6,
-        endSec: 12.0,
-        sourceStartSec: 8.6,
-        sourceEndSec: 12.0,
-        transitionIn: 'light_sweep',
-        sfxIn: 'whoosh_pop',
-        words: [],
-        cardData: {
-          variant: 'editorial_mix',
-          showGrid: false,
-          scriptText: 'rewrite',
-          topText: 'pannalam in a',
-          highlightText: 'simple way',
-          bottomText: 'that actually works!',
+        type: 'motion_highlight',
+        startSec: 2.5,
+        endSec: 6.0,
+        sourceStartSec: 2.5,
+        sourceEndSec: 6.0,
+        transitionIn: 'accent_wipe',
+        words: [
+          { id: 'dw1', text: '100%', startSec: 2.55, endSec: 2.9, style: 'lime_sticker' },
+          { id: 'dw2', text: 'code-based', startSec: 2.9, endSec: 3.3, style: 'bold' },
+          { id: 'dw3', text: 'captions', startSec: 3.3, endSec: 3.65, style: 'highlight_box' },
+          { id: 'dw4', text: 'with', startSec: 3.65, endSec: 3.9, style: 'regular' },
+          { id: 'dw5', text: 'real', startSec: 3.9, endSec: 4.2, style: 'serif_italic' },
+          { id: 'dw6', text: 'mixed', startSec: 4.2, endSec: 4.55, style: 'underline' },
+          { id: 'dw7', text: 'kinetic', startSec: 4.55, endSec: 4.9, style: 'script' },
+          { id: 'dw8', text: 'styles', startSec: 4.9, endSec: 5.25, style: 'circle_sketch' },
+          { id: 'dw9', text: 'ready', startSec: 5.25, endSec: 5.6, style: 'pink_glow' },
+          { id: 'dw10', text: 'machan!', startSec: 5.6, endSec: 5.95, style: 'shadow_3d' },
+        ],
+        runtimeMotion: {
+          mode: 'split_pip',
+          label: 'Split PiP Runtime Motion',
+          bgColor: '#6B2CF5',
+          css: `
+            @keyframes scaleIn { 0% { opacity:0; transform: scale(0.75); } 100% { opacity:1; transform: scale(1); } }
+            .box { display:flex; flex-direction:column; align-items:center; gap:18px; animation: scaleIn 0.55s cubic-bezier(0.2,0.8,0.2,1) both; }
+            .stat { font-family:'Montserrat',sans-serif; font-weight:900; font-size:170px; line-height:0.9; color:#D4F458; letter-spacing:-0.05em; }
+            .sub { font-family:'Playfair Display',serif; font-style:italic; font-size:48px; color:#FFFFFF; }
+          `,
+          html: `
+            <div class="box">
+              <div class="stat">100%</div>
+              <div class="sub">Split-PiP runtime motion.</div>
+            </div>
+          `,
         },
       },
     ],
   };
 }
 
+function readFileVideoDurationSec(file: File): Promise<number> {
+  return new Promise((resolve) => {
+    const vid = document.createElement('video');
+    vid.preload = 'metadata';
+    const url = URL.createObjectURL(file);
+    vid.onloadedmetadata = () => {
+      const d = Number.isFinite(vid.duration) ? vid.duration : 0;
+      URL.revokeObjectURL(url);
+      resolve(d);
+    };
+    vid.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(0);
+    };
+    vid.src = url;
+  });
+}
+
 export function App() {
+  const { user, profile, loading: authLoading, setProfile } = useAuth();
+  const [route, setRoute] = useState<SaasRoute>(() => {
+    if (typeof window === 'undefined') return IS_OWNER_LOCAL_MODE ? 'studio' : 'home';
+    return HASH_TO_ROUTE[window.location.hash] || (IS_OWNER_LOCAL_MODE ? 'studio' : 'home');
+  });
   const [project, setProject] = useState<ReelProject | null>(null);
+  const [undoStack, setUndoStack] = useState<ReelProject[]>([]);
+  const [redoStack, setRedoStack] = useState<ReelProject[]>([]);
   const [selectedSegId, setSelectedSegId] = useState<string | null>(null);
-  const [captionMode, setCaptionMode] = useState<CaptionMode>('tanglish_spoken');
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('templates');
+  const [languageId, setLanguageId] = useState<string>('tanglish');
+  const [customLanguageName, setCustomLanguageName] = useState<string>('');
+  const [captionMode, setCaptionMode] = useState<CaptionMode>('spoken_romanized');
+  const [editingStyleId, setEditingStyleId] = useState<string>('auto_ai_best');
+  const [selectedStyle, setSelectedStyle] = useState<StyleDNA>({ ...DEFAULT_STYLE_DNA });
   const [removeSilences, setRemoveSilences] = useState(true);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isExtractingStyle, setIsExtractingStyle] = useState(false);
+  const [savedStyles, setSavedStyles] = useState<SavedStyleItem[]>([]);
+  const [savedProjects, setSavedProjects] = useState<SavedProjectItem[]>([]);
+  const [justSaved, setJustSaved] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showSafeZone, setShowSafeZone] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [showUpiModal, setShowUpiModal] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileStudioTab, setMobileStudioTab] = useState<'upload' | 'preview' | 'inspector'>(
+    'preview'
+  );
+  const [isUploadingBgm, setIsUploadingBgm] = useState(false);
+  const [isUploadingSfx, setIsUploadingSfx] = useState(false);
+  const bgmInputRef = useRef<HTMLInputElement>(null);
+  const sfxInputRef = useRef<HTMLInputElement>(null);
 
   const playerRef = useRef<PlayerRef>(null);
+
+  const refreshLocalLibrary = async () => {
+    try {
+      const [sRes, pRes] = await Promise.all([
+        fetch(apiUrl('/api/styles')),
+        fetch(apiUrl('/api/projects')),
+      ]);
+      if (sRes.ok) {
+        const sd = await sRes.json();
+        setSavedStyles(sd.styles || []);
+      }
+      if (pRes.ok) {
+        const pd = await pRes.json();
+        setSavedProjects(pd.projects || []);
+      }
+    } catch {
+      // Ignore offline check
+    }
+  };
+
+  useEffect(() => {
+    refreshLocalLibrary();
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const matched = HASH_TO_ROUTE[window.location.hash] || 'home';
+      setRoute(matched);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const switchPage = (next: SaasRoute) => {
+    setRoute(next);
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      window.location.hash = ROUTE_TO_HASH[next];
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleOpenClipInStudio = async (clipProject: ReelProject) => {
+    let hydrated = clipProject;
+    if (!hydrated.videoUrl || !(await fetch(apiUrl(hydrated.videoUrl), { method: 'HEAD' }).then((r) => r.ok).catch(() => false))) {
+      const localObjUrl = await getLocalVideoObjectUrl(hydrated.id);
+      if (localObjUrl) hydrated = { ...hydrated, videoUrl: localObjUrl };
+    }
+    setProject(hydrated);
+    setUndoStack([]);
+    setRedoStack([]);
+    setSelectedStyle(hydrated.style);
+    setSelectedSegId(hydrated.segments[0]?.id || null);
+    setLanguageId(hydrated.languageId);
+    setCaptionMode(hydrated.captionMode);
+    switchPage('studio');
+  };
+
+  const commitProjectEdit = (nextProj: ReelProject) => {
+    if (project) {
+      setUndoStack((prev) => [...prev, project].slice(-30));
+      setRedoStack([]);
+    }
+    setProject(nextProj);
+    setSelectedStyle(nextProj.style);
+  };
+
+  const handleUndo = () => {
+    if (!project || undoStack.length === 0) return;
+    const prevProj = undoStack[undoStack.length - 1];
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((r) => [...r, project].slice(-30));
+    setProject(prevProj);
+    setSelectedStyle(prevProj.style);
+  };
+
+  const handleRedo = () => {
+    if (!project || redoStack.length === 0) return;
+    const nextProj = redoStack[redoStack.length - 1];
+    setRedoStack((r) => r.slice(0, -1));
+    setUndoStack((s) => [...s, project].slice(-30));
+    setProject(nextProj);
+    setSelectedStyle(nextProj.style);
+  };
+
+  useEffect(() => {
+    if (route !== 'studio') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const selectedSegment = useMemo(() => {
     if (!project) return null;
     return project.segments.find((s) => s.id === selectedSegId) || project.segments[0] || null;
   }, [project, selectedSegId]);
 
-  const handleUploadFile = async (file: File) => {
-    setIsAnalyzing(true);
+  const handleSelectStyle = (newStyle: StyleDNA) => {
+    setSelectedStyle(newStyle);
+    if (project) {
+      commitProjectEdit({ ...project, style: { ...newStyle } });
+    }
+  };
+
+  const handleApplyCaptionTemplate = (tpl: CaptionTemplate) => {
+    const nextStyle: StyleDNA = {
+      ...selectedStyle,
+      captionXPct: 50,
+      captionYPct: DEFAULT_STYLE_DNA.captionYPct,
+      captionAlign: 'center',
+      ...tpl.patch,
+      referenceClone: undefined,
+    };
+    setSelectedStyle(nextStyle);
+    if (!project) return;
+
+    // Restyle EVERY segment's words using this template's multi-style mix palette
+    const updatedSegments = project.segments.map((seg) => ({
+      ...seg,
+      captionAnimation: tpl.patch.captionAnimation,
+      words: applyMixStylesToWords(seg.words, tpl),
+    }));
+
+    commitProjectEdit({
+      ...project,
+      style: nextStyle,
+      segments: updatedSegments,
+    });
+  };
+
+  const handleChangeGlobalAnimation = (anim: CaptionAnimationStyle) => {
+    const nextStyle = { ...selectedStyle, captionAnimation: anim };
+    setSelectedStyle(nextStyle);
+    if (project) {
+      commitProjectEdit({
+        ...project,
+        style: nextStyle,
+        segments: project.segments.map((s) => ({ ...s, captionAnimation: anim })),
+      });
+    }
+  };
+
+  const handleUploadReferenceStyle = async (file: File) => {
+    setIsExtractingStyle(true);
     setErrorMsg(null);
     try {
       const formData = new FormData();
+      formData.append('referenceVideo', file);
+      const res = await fetch(apiUrl('/api/style/extract'), {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to extract reference style');
+      handleSelectStyle(data.style);
+      if (user) {
+        await saveStylePresetToSupabase(user.id, data.style);
+        if (profile) {
+          const usage = await recordBusinessUsage({
+            userId: user.id,
+            currentProfile: profile,
+            eventType: 'style_cloned',
+            creditsDelta: 0,
+            description: `Cloned style DNA: ${data.style.presetName}`,
+          });
+          if (usage.profile) setProfile(usage.profile);
+        }
+      }
+      refreshLocalLibrary();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Reference extraction failed');
+    } finally {
+      setIsExtractingStyle(false);
+    }
+  };
+
+  const handleUploadFile = async (file: File) => {
+    setErrorMsg(null);
+
+    if (IS_SAAS_PRODUCTION) {
+      const rawSec = await readFileVideoDurationSec(file);
+      if (rawSec > MAX_RAW_VIDEO_SECONDS + 0.5) {
+        setErrorMsg(
+          `Your raw video is ${rawSec.toFixed(
+            1
+          )}s. SaaS upload limit is ${MAX_RAW_VIDEO_SECONDS} seconds max — please trim your raw clip under 60s.`
+        );
+        return;
+      }
+    }
+
+    setIsAnalyzing(true);
+    setMobileStudioTab('preview');
+    try {
+      const formData = new FormData();
       formData.append('video', file);
+      formData.append('languageId', languageId);
+      if (customLanguageName.trim()) {
+        formData.append('customLanguageName', customLanguageName.trim());
+      }
       formData.append('captionMode', captionMode);
+      formData.append('editingStyleId', editingStyleId);
+      formData.append('styleJson', JSON.stringify(selectedStyle));
       formData.append('removeSilences', String(removeSilences));
 
-      const res = await fetch('/api/analyze', {
+      const res = await fetch(apiUrl('/api/analyze'), {
         method: 'POST',
         body: formData,
       });
@@ -152,7 +478,36 @@ export function App() {
       if (!res.ok) throw new Error(data.error || 'Video analysis failed');
 
       setProject(data.project);
+      setUndoStack([]);
+      setRedoStack([]);
       setSelectedSegId(data.project.segments[0]?.id ?? null);
+      setInspectorTab('words');
+      setMobileStudioTab('preview');
+
+      // Store uploaded raw video & project locally on user's laptop/mobile IndexedDB
+      await saveLocalVideoBlob(data.project.id, file, file.name);
+      saveLocalProjectSnapshot(data.project);
+
+      // Log project creation (₹0 deducted until user unlocks final MP4 download via UPI / Wallet)
+      if (user) {
+        await logReelMetadataToSupabase(user.id, data.project, 'ready');
+        if (profile) {
+          const quote = getVideoPriceQuote(
+            data.project.sourceDurationSec || data.project.durationSec
+          );
+          const usage = await recordBusinessUsage({
+            userId: user.id,
+            currentProfile: profile,
+            eventType: 'reel_generated',
+            creditsDelta: 0,
+            description: `Preview ready: ${data.project.title} (${quote.rangeLabel} • ₹${quote.priceInr} to download)`,
+            incrementReels: true,
+          });
+          if (usage.profile) setProfile(usage.profile);
+        }
+      }
+
+      refreshLocalLibrary();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Upload failed');
     } finally {
@@ -163,16 +518,21 @@ export function App() {
   const handleReanalyze = async () => {
     if (!project || !project.sourceVideoPath) return;
     setIsAnalyzing(true);
+    setMobileStudioTab('preview');
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/reanalyze', {
+      const res = await fetch(apiUrl('/api/reanalyze'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sourceVideoPath: project.sourceVideoPath,
           videoUrl: project.videoUrl,
           title: project.title,
+          languageId,
+          customLanguageName: customLanguageName.trim() || undefined,
           captionMode,
+          editingStyleId,
+          style: selectedStyle,
           removeSilences,
         }),
       });
@@ -180,6 +540,7 @@ export function App() {
       if (!res.ok) throw new Error(data.error || 'Re-analysis failed');
       setProject(data.project);
       setSelectedSegId(data.project.segments[0]?.id ?? null);
+      refreshLocalLibrary();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Re-analysis failed');
     } finally {
@@ -187,54 +548,182 @@ export function App() {
     }
   };
 
+  const handleRequestDownloadOrExport = () => {
+    if (!project) return;
+    if (IS_OWNER_LOCAL_MODE || Boolean(project.paidUnlockToken)) {
+      setShowExportModal(true);
+    } else {
+      setShowUpiModal(true);
+    }
+  };
+
+  const handleSaveProject = async () => {
+    if (!project) return;
+    saveLocalProjectSnapshot(project);
+    try {
+      const res = await fetch(apiUrl('/api/projects'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project }),
+      });
+      if (user) {
+        await logReelMetadataToSupabase(user.id, project, 'ready');
+      }
+      if (res.ok) {
+        setJustSaved(true);
+        setTimeout(() => setJustSaved(false), 1800);
+        refreshLocalLibrary();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleLoadSavedProject = async (id: string) => {
+    try {
+      const res = await fetch(apiUrl(`/api/projects/${id}`));
+      const data = await res.json();
+      if (res.ok && data.project) {
+        setProject(data.project);
+        setSelectedStyle(data.project.style);
+        setLanguageId(data.project.languageId || 'tanglish');
+        setSelectedSegId(data.project.segments[0]?.id ?? null);
+        setMobileStudioTab('preview');
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeleteSavedStyle = async (id: string) => {
+    await fetch(apiUrl(`/api/styles/${id}`), { method: 'DELETE' });
+    refreshLocalLibrary();
+  };
+
+  const handleDeleteSavedProject = async (id: string) => {
+    await fetch(apiUrl(`/api/projects/${id}`), { method: 'DELETE' });
+    refreshLocalLibrary();
+  };
+
   const handleLoadDemo = () => {
-    const demo = createDemoProject();
+    const demo = createDemoProject(selectedStyle, languageId);
     setProject(demo);
     setSelectedSegId(demo.segments[0].id);
+    setMobileStudioTab('preview');
     setErrorMsg(null);
   };
 
   const updateSegment = (updated: TimelineSegment) => {
     if (!project) return;
-    setProject({
+    commitProjectEdit({
       ...project,
       segments: project.segments.map((s) => (s.id === updated.id ? updated : s)),
     });
   };
 
+  const handleUploadBgmFile = async (file: File) => {
+    if (!project) return;
+    setIsUploadingBgm(true);
+    setErrorMsg(null);
+    try {
+      const formData = new FormData();
+      formData.append('audioFile', file);
+      const res = await fetch(apiUrl('/api/bgm/upload'), { method: 'POST', body: formData });
+      const data = await res.json();
+      if (!res.ok || !data.bgmUrl) {
+        throw new Error(data.error || 'BGM upload failed');
+      }
+      commitProjectEdit({
+        ...project,
+        customBgmUrl: data.bgmUrl,
+        style: { ...project.style, bgmEnabled: true },
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Song upload failed');
+    } finally {
+      setIsUploadingBgm(false);
+    }
+  };
+
+  const handleUploadSfxFile = async (file: File, seg: TimelineSegment) => {
+    if (!project) return;
+    setIsUploadingSfx(true);
+    setErrorMsg(null);
+    try {
+      const formData = new FormData();
+      formData.append('audioFile', file);
+      const res = await fetch(apiUrl('/api/sfx/upload'), { method: 'POST', body: formData });
+      const data = await res.json();
+      if (!res.ok || !data.sfxUrl) {
+        throw new Error(data.error || 'SFX upload failed');
+      }
+      updateSegment({ ...seg, customSfxUrl: data.sfxUrl });
+      commitProjectEdit({
+        ...project,
+        style: { ...project.style, sfxEnabled: true },
+        segments: project.segments.map((s) =>
+          s.id === seg.id ? { ...s, customSfxUrl: data.sfxUrl } : s
+        ),
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'SFX upload failed');
+    } finally {
+      setIsUploadingSfx(false);
+    }
+  };
+
   const toggleSegmentType = (seg: TimelineSegment) => {
     if (seg.type === 'a_roll') {
-      const wordsText = seg.words.map((w) => w.text).join(' ');
-      const highlight =
-        seg.words.find((w) => w.style === 'red_box' || w.style === 'bold_underline')?.text ||
-        seg.words[0]?.text ||
-        'Key Point';
-
+      const phrase = seg.words.slice(0, 3).map((w) => w.text).join(' ') || 'Highlight';
+      const accent = selectedStyle.primaryAccent || '#5546FF';
+      const neon = selectedStyle.secondaryAccent || '#BFFF0A';
       updateSegment({
         ...seg,
-        type: 'white_card',
-        transitionIn: 'light_sweep',
-        sfxIn: 'whoosh_pop',
-        cardData: seg.cardData || {
-          variant: 'red_bar_card',
-          showGrid: true,
-          topText: wordsText.split(' ').slice(0, 3).join(' '),
-          highlightText: highlight,
-          bottomText: '',
+        type: 'motion_highlight',
+        transitionIn: 'none',
+        runtimeMotion: seg.runtimeMotion || {
+          mode: 'split_pip',
+          label: phrase,
+          bgColor: selectedStyle.cardBgColor || '#17143A',
+          css: `
+            @keyframes popIn { 0% { opacity:0; transform: scale(0.84) translateY(20px); } 100% { opacity:1; transform: scale(1) translateY(0); } }
+            @keyframes ringDraw { 0% { stroke-dashoffset: 520; } 100% { stroke-dashoffset: 0; } }
+            @keyframes spinStar { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+            .wrap { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:36px; }
+            .ring { stroke-dasharray: 520; animation: ringDraw 1s ease-out both; }
+            .star { transform-box: fill-box; transform-origin: center; animation: spinStar 5s linear infinite; }
+            .h { font-family:'Montserrat',sans-serif; font-weight:900; font-size:56px; color:#FFFFFF; background:${accent}; border:3px solid #17143A; box-shadow:6px 6px 0 ${neon}; border-radius:20px; text-align:center; padding:16px 32px; animation: popIn 0.5s ease-out both; }
+          `,
+          html: `
+            <div class="wrap">
+              <svg width="260" height="220" viewBox="0 0 260 220" fill="none">
+                <rect x="20" y="16" width="220" height="188" rx="28" fill="#17143A" stroke="${neon}" stroke-width="5"/>
+                <circle class="ring" cx="130" cy="110" r="64" stroke="${accent}" stroke-width="10" stroke-linecap="round"/>
+                <path class="star" d="M130 74 L139 101 L166 110 L139 119 L130 146 L121 119 L94 110 L121 101 Z" fill="${neon}"/>
+              </svg>
+              <div class="h">${phrase}</div>
+            </div>
+          `,
         },
       });
+      setInspectorTab('motion');
     } else {
       updateSegment({
         ...seg,
         type: 'a_roll',
         transitionIn: 'none',
-        sfxIn: 'none',
       });
+      setInspectorTab('words');
     }
   };
 
   const seekToSegment = (seg: TimelineSegment) => {
     setSelectedSegId(seg.id);
+    if (seg.type === 'motion_highlight') {
+      setInspectorTab('motion');
+    } else if (inspectorTab === 'motion') {
+      setInspectorTab('words');
+    }
     if (playerRef.current && project) {
       playerRef.current.seekTo(Math.round(seg.startSec * project.fps));
     }
@@ -242,400 +731,1047 @@ export function App() {
 
   const durationInFrames = project
     ? Math.max(30, Math.round(project.durationSec * project.fps))
-    : 180;
+    : 120;
 
   return (
-    <div className="flex h-screen flex-col bg-[#0B0B0D] text-zinc-100 overflow-hidden">
-      {/* Studio Top Bar */}
-      <header className="flex items-center justify-between border-b border-zinc-800/80 bg-[#111115] px-5 py-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#E11D25] to-[#9E0B0F] shadow-lg shadow-[#E11D25]/25">
-            <Film className="h-5 w-5 text-white" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold tracking-tight text-white">
-                Tanglish Reel Studio
-              </h1>
-              <span className="rounded-full bg-[#E11D25]/15 px-2 py-0.5 text-[10px] font-semibold text-[#E11D25] border border-[#E11D25]/30">
-                Editorial AI
-              </span>
-            </div>
-            <p className="text-[11px] text-zinc-400">
-              9:16 Kinetic Tanglish Captions • White Motion Cards • 3D Crimson Stats
-            </p>
-          </div>
-        </div>
+    <div
+      className={`flex flex-col bg-[#F4F2FF] text-[#17143A] ${
+        route === 'studio' ? 'min-h-screen lg:h-screen lg:overflow-hidden' : 'min-h-screen'
+      }`}
+    >
+      {/* Floating VAREN Capsule Navigation Bar */}
+      <div
+        className={`${
+          route === 'studio'
+            ? 'sticky top-0 z-40 bg-[#4335E0] border-b-2 border-[#17143A] px-3 sm:px-5 py-2.5'
+            : 'fixed top-3 inset-x-0 z-40 px-3 sm:px-6 pointer-events-none'
+        }`}
+      >
+        <header
+          className={`${
+            route === 'studio'
+              ? 'flex items-center justify-between gap-2'
+              : 'pointer-events-auto mx-auto max-w-6xl rounded-full border border-white/25 bg-[#4335E0]/95 backdrop-blur-md px-4 sm:px-5 py-2.5 shadow-[0_10px_30px_rgba(23,20,58,0.28)] flex items-center justify-between gap-2'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <VarenWordmark light onClick={() => switchPage('home')} />
 
-        <div className="flex items-center gap-2.5">
-          {project?.sourceVideoPath && (
+            {/* Desktop SaaS Navigation */}
+            <nav className="hidden lg:flex items-center rounded-full border border-white/20 bg-[#17143A]/25 p-1 gap-0.5 ml-2">
+              <button
+                type="button"
+                onClick={() => switchPage('home')}
+                className={`rounded-full px-3.5 py-1 text-xs font-bold transition cursor-pointer ${
+                  route === 'home'
+                    ? 'bg-[#BFFF0A] text-[#17143A]'
+                    : 'text-white/90 hover:text-white'
+                }`}
+              >
+                Home
+              </button>
+              <button
+                type="button"
+                onClick={() => switchPage('studio')}
+                className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-bold transition cursor-pointer ${
+                  route === 'studio'
+                    ? 'bg-[#BFFF0A] text-[#17143A]'
+                    : 'text-white/90 hover:text-white'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Shorts Studio
+              </button>
+              <button
+                type="button"
+                onClick={() => switchPage('pricing')}
+                className={`rounded-full px-3.5 py-1 text-xs font-bold transition cursor-pointer ${
+                  route === 'pricing'
+                    ? 'bg-[#BFFF0A] text-[#17143A]'
+                    : 'text-white/90 hover:text-white'
+                }`}
+              >
+                Pricing
+              </button>
+              <button
+                type="button"
+                onClick={() => switchPage('big_video')}
+                className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-bold transition cursor-pointer ${
+                  route === 'big_video'
+                    ? 'bg-[#BFFF0A] text-[#17143A]'
+                    : 'text-white/90 hover:text-white'
+                }`}
+              >
+                <Film className="h-3.5 w-3.5" />
+                Big Video
+                <span className="rounded-full bg-[#FF7BCA] px-1.5 py-0 text-[9px] font-black text-[#17143A]">
+                  SOON
+                </span>
+              </button>
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => switchPage('dashboard')}
+                  className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-bold transition cursor-pointer ${
+                    route === 'dashboard'
+                      ? 'bg-[#BFFF0A] text-[#17143A]'
+                      : 'text-white/90 hover:text-white'
+                  }`}
+                >
+                  <LayoutDashboard className="h-3.5 w-3.5" />
+                  Dashboard
+                </button>
+              )}
+              {IS_OWNER_LOCAL_MODE && (
+                <button
+                  type="button"
+                  onClick={() => switchPage('promo_maker')}
+                  className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-bold transition cursor-pointer ${
+                    route === 'promo_maker'
+                      ? 'bg-[#FF7BCA] text-[#17143A]'
+                      : 'text-[#FF7BCA] hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Promo Maker
+                </button>
+              )}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Desktop Studio Tools */}
+            {route === 'studio' && project && (
+              <div className="hidden md:flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={undoStack.length === 0}
+                  title="Undo (Ctrl+Z)"
+                  className="inline-flex items-center justify-center rounded-full border border-white/25 bg-white/10 p-1.5 text-white hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={redoStack.length === 0}
+                  title="Redo (Ctrl+Y)"
+                  className="inline-flex items-center justify-center rounded-full border border-white/25 bg-white/10 p-1.5 text-white hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+                >
+                  <Redo2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveProject}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20 cursor-pointer"
+                >
+                  {justSaved ? (
+                    <Check className="h-3.5 w-3.5 text-[#BFFF0A]" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  {justSaved ? 'Saved' : 'Save'}
+                </button>
+              </div>
+            )}
+
+            {route === 'studio' && project?.sourceVideoPath && (
+              <button
+                type="button"
+                onClick={handleReanalyze}
+                disabled={isAnalyzing}
+                className="hidden sm:inline-flex items-center gap-1 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isAnalyzing ? 'animate-spin' : ''}`} />
+                <span className="hidden xl:inline">Regenerate</span>
+              </button>
+            )}
+
+            {route === 'studio' && (
+              <>
+                {IS_OWNER_LOCAL_MODE && (
+                  <button
+                    type="button"
+                    onClick={() => switchPage('promo_maker')}
+                    title="Open ZingAI Owner Marketing Reel Maker"
+                    className="hidden xl:inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#FF7BCA] px-2.5 py-1 text-[10px] font-black text-[#17143A] hover:bg-[#ff96d5] transition cursor-pointer"
+                  >
+                    OWNER LOCAL → Promo Maker
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowSafeZone((v) => !v)}
+                  className={`hidden sm:inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    showSafeZone
+                      ? 'border-[#17143A] bg-[#7FE3FF] text-[#17143A]'
+                      : 'border-white/25 bg-white/10 text-white hover:bg-white/20'
+                  }`}
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span className="hidden xl:inline">Safe Zone</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!project}
+                  onClick={handleRequestDownloadOrExport}
+                  className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#17143A] bg-[#BFFF0A] px-3.5 py-1.5 text-xs font-black text-[#17143A] shadow-[2px_2px_0px_#17143A] hover:bg-[#d2ff4d] disabled:opacity-40 transition cursor-pointer"
+                >
+                  {project && !IS_OWNER_LOCAL_MODE && !project.paidUnlockToken ? (
+                    <Lock className="h-3.5 w-3.5" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {project && !IS_OWNER_LOCAL_MODE && !project.paidUnlockToken
+                      ? `Unlock MP4 (₹${
+                          getVideoPriceQuote(project.sourceDurationSec || project.durationSec)
+                            .priceInr
+                        })`
+                      : 'Download MP4'}
+                  </span>
+                </button>
+              </>
+            )}
+
+            {/* Wallet / Account Pill */}
+            {user ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => switchPage('pricing')}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#BFFF0A] px-3 py-1.5 text-[11px] font-black text-[#17143A] cursor-pointer"
+                  title="Pay-Per-Video Wallet Balance"
+                >
+                  <Wallet className="h-3 w-3" />
+                  ₹{profile?.credits_balance ?? 0}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchPage('settings')}
+                  className={`hidden sm:inline-flex items-center justify-center rounded-full border p-1.5 transition cursor-pointer ${
+                    route === 'settings'
+                      ? 'border-[#17143A] bg-[#FF7BCA] text-[#17143A]'
+                      : 'border-white/25 bg-white/10 text-white hover:bg-white/20'
+                  }`}
+                  title="Account & Storage Settings"
+                >
+                  <Settings className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="hidden sm:flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => switchPage('login')}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20 cursor-pointer"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchPage('signup')}
+                  className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-[#BFFF0A] px-3.5 py-1.5 text-xs font-black text-[#17143A] hover:bg-[#d2ff4d] cursor-pointer"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Sign Up
+                </button>
+              </div>
+            )}
+
+            {/* Mobile Hamburger Button */}
             <button
               type="button"
-              onClick={handleReanalyze}
-              disabled={isAnalyzing}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="Toggle navigation menu"
+              className="lg:hidden inline-flex items-center justify-center rounded-full border border-white/30 bg-[#17143A] p-2 text-[#BFFF0A] cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isAnalyzing ? 'animate-spin' : ''}`} />
-              Regenerate Tanglish
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
-          )}
+          </div>
+        </header>
 
-          <button
-            type="button"
-            onClick={() => setShowSafeZone((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-              showSafeZone
-                ? 'border-[#E11D25] bg-[#E11D25]/15 text-[#E11D25]'
-                : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
-            }`}
-          >
-            <Eye className="h-3.5 w-3.5" />
-            IG Safe Zone
-          </button>
+        {/* Mobile Drawer Menu */}
+        {mobileMenuOpen && (
+          <div className="pointer-events-auto lg:hidden mt-2 mx-auto max-w-6xl rounded-3xl border-2 border-[#17143A] bg-[#17143A] p-4 text-white shadow-[6px_6px_0px_#BFFF0A] space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: 'home', label: 'Home' },
+                  { id: 'studio', label: 'Shorts Studio' },
+                  { id: 'pricing', label: 'Pricing (₹29+)' },
+                  { id: 'big_video', label: 'Big Video (Soon)' },
+                  ...(user
+                    ? [
+                        { id: 'dashboard', label: 'Dashboard' },
+                        { id: 'settings', label: 'Settings' },
+                      ]
+                    : []),
+                  ...(IS_OWNER_LOCAL_MODE
+                    ? [{ id: 'promo_maker', label: 'ZingAI Promo Maker' }]
+                    : []),
+                ] as { id: SaasRoute; label: string }[]
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => switchPage(item.id)}
+                  className={`rounded-2xl px-3.5 py-2.5 text-left text-xs font-extrabold transition cursor-pointer ${
+                    route === item.id
+                      ? 'bg-[#BFFF0A] text-[#17143A]'
+                      : 'bg-white/10 text-white hover:bg-white/20'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
 
-          <button
-            type="button"
-            disabled={!project}
-            onClick={() => setShowExportModal(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#D91414] to-[#E11D25] px-4 py-2 text-xs font-bold text-white shadow-lg shadow-[#E11D25]/25 hover:brightness-110 disabled:opacity-40 transition"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export 1080p MP4
-          </button>
+            {!user && (
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/15">
+                <button
+                  type="button"
+                  onClick={() => switchPage('login')}
+                  className="rounded-full border border-white/30 py-2 text-xs font-bold text-white cursor-pointer"
+                >
+                  Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchPage('signup')}
+                  className="rounded-full bg-[#BFFF0A] py-2 text-xs font-black text-[#17143A] cursor-pointer"
+                >
+                  Sign Up Free
+                </button>
+              </div>
+            )}
+
+            {route === 'studio' && project && (
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15">
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={undoStack.length === 0}
+                  className="rounded-full bg-white/10 py-1.5 text-[11px] font-bold disabled:opacity-40 cursor-pointer"
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={redoStack.length === 0}
+                  className="rounded-full bg-white/10 py-1.5 text-[11px] font-bold disabled:opacity-40 cursor-pointer"
+                >
+                  Redo
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveProject}
+                  className="rounded-full bg-[#7FE3FF] py-1.5 text-[11px] font-black text-[#17143A] cursor-pointer"
+                >
+                  Save Reel
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {route === 'home' ? (
+        <LandingPage isSignedIn={Boolean(user)} onNavigate={switchPage} />
+      ) : route === 'pricing' ? (
+        <PricingPage onNavigate={switchPage} />
+      ) : route === 'login' || route === 'signup' || route === 'forgot_password' ? (
+        <AuthPage
+          mode={route}
+          onNavigate={switchPage}
+          onSuccess={() => switchPage('dashboard')}
+        />
+      ) : route === 'dashboard' ? (
+        <DashboardPage
+          onNavigate={switchPage}
+          onOpenProjectInStudio={handleOpenClipInStudio}
+          onApplyPresetInStudio={(s) => handleSelectStyle(s)}
+        />
+      ) : route === 'big_video' ? (
+        <BigVideoComingSoonPage onNavigate={switchPage} />
+      ) : route === 'promo_maker' ? (
+        IS_OWNER_LOCAL_MODE ? (
+          <React.Suspense fallback={null}>
+            <PromoMakerPage currentStudioProject={project} />
+          </React.Suspense>
+        ) : (
+          <LandingPage isSignedIn={Boolean(user)} onNavigate={switchPage} />
+        )
+      ) : route === 'settings' ? (
+        <SettingsPage onNavigate={switchPage} />
+      ) : IS_SAAS_PRODUCTION && !user && !authLoading ? (
+        /* Strict Production SaaS Auth Gate: Users must log in / sign up to enter Shorts Studio */
+        <AuthPage
+          mode="login"
+          onNavigate={switchPage}
+          onSuccess={() => switchPage('studio')}
+        />
+      ) : (
+      /* Main Responsive Shorts & Reels Studio (Mobile Tabs + Desktop 3-Column) */
+      <div className="flex flex-1 flex-col lg:flex-row lg:overflow-hidden">
+        {/* Mobile Studio Panel Switcher */}
+        <div className="lg:hidden grid grid-cols-3 gap-1.5 border-b-2 border-[#17143A] bg-[#C9C4FF] p-2 shrink-0">
+          {(
+            [
+              { id: 'upload', label: '1. Style & Upload' },
+              { id: 'preview', label: '2. Preview & Cuts' },
+              { id: 'inspector', label: '3. FX & Audio' },
+            ] as const
+          ).map((mTab) => (
+            <button
+              key={mTab.id}
+              type="button"
+              onClick={() => setMobileStudioTab(mTab.id)}
+              className={`rounded-full border border-[#17143A] py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                mobileStudioTab === mTab.id
+                  ? 'bg-[#17143A] text-[#BFFF0A]'
+                  : 'bg-white text-[#17143A]'
+              }`}
+            >
+              {mTab.label}
+            </button>
+          ))}
         </div>
-      </header>
 
-      {/* Main 3-Column Studio Workspace */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left Sidebar: Upload + Style Controls */}
-        <aside className="w-76 shrink-0 border-r border-zinc-800/80 bg-[#101014] p-4 overflow-y-auto space-y-5">
+        {/* Left Sidebar */}
+        <aside
+          className={`${
+            mobileStudioTab === 'upload' ? 'block' : 'hidden'
+          } lg:block w-full lg:w-80 shrink-0 border-b-2 lg:border-b-0 lg:border-r-2 border-[#17143A] bg-[#F4F2FF] p-4 lg:overflow-y-auto space-y-4`}
+        >
           <UploadPanel
+            languageId={languageId}
+            onLanguageIdChange={setLanguageId}
+            customLanguageName={customLanguageName}
+            onCustomLanguageNameChange={setCustomLanguageName}
             captionMode={captionMode}
             onCaptionModeChange={setCaptionMode}
+            editingStyleId={editingStyleId}
+            onEditingStyleIdChange={setEditingStyleId}
+            selectedStyle={selectedStyle}
+            onSelectStyle={handleSelectStyle}
+            savedStyles={savedStyles}
+            onDeleteSavedStyle={handleDeleteSavedStyle}
+            savedProjects={savedProjects}
+            onLoadSavedProject={handleLoadSavedProject}
+            onDeleteSavedProject={handleDeleteSavedProject}
             removeSilences={removeSilences}
             onRemoveSilencesChange={setRemoveSilences}
             isAnalyzing={isAnalyzing}
+            isExtractingStyle={isExtractingStyle}
             onUploadFile={handleUploadFile}
+            onUploadReferenceStyle={handleUploadReferenceStyle}
             onLoadDemo={handleLoadDemo}
             hasProject={Boolean(project)}
           />
 
           {errorMsg && (
-            <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">
+            <div className="rounded-2xl border border-[#FA4CA5] bg-[#FA4CA5]/15 p-3 text-xs font-medium text-[#121114]">
               {errorMsg}
-            </div>
-          )}
-
-          {project && (
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5 space-y-3.5">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                <Sliders className="h-3.5 w-3.5 text-[#E11D25]" />
-                Theme & Audio Mix
-              </div>
-
-              <div>
-                <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
-                  <span>Caption Vertical Position</span>
-                  <span>{project.style.captionYPercent}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={45}
-                  max={78}
-                  value={project.style.captionYPercent}
-                  onChange={(e) =>
-                    setProject({
-                      ...project,
-                      style: { ...project.style, captionYPercent: Number(e.target.value) },
-                    })
-                  }
-                  className="w-full accent-[#E11D25]"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
-                  <span>White Card Grid Opacity</span>
-                  <span>{Math.round(project.style.gridOpacity * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={70}
-                  value={Math.round(project.style.gridOpacity * 100)}
-                  onChange={(e) =>
-                    setProject({
-                      ...project,
-                      style: { ...project.style, gridOpacity: Number(e.target.value) / 100 },
-                    })
-                  }
-                  className="w-full accent-[#E11D25]"
-                />
-              </div>
-
-              <div className="pt-1 border-t border-zinc-800 space-y-2.5">
-                <label className="flex items-center justify-between text-xs text-zinc-300 cursor-pointer">
-                  <span className="flex items-center gap-1.5">
-                    <Volume2 className="h-3.5 w-3.5 text-zinc-400" />
-                    Whoosh / Pop SFX
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={project.style.sfxEnabled}
-                    onChange={(e) =>
-                      setProject({
-                        ...project,
-                        style: { ...project.style, sfxEnabled: e.target.checked },
-                      })
-                    }
-                    className="h-4 w-4 accent-[#E11D25]"
-                  />
-                </label>
-
-                <label className="flex items-center justify-between text-xs text-zinc-300 cursor-pointer">
-                  <span className="flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-                    Subtle Lo-Fi Beat
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={project.style.bgmEnabled}
-                    onChange={(e) =>
-                      setProject({
-                        ...project,
-                        style: { ...project.style, bgmEnabled: e.target.checked },
-                      })
-                    }
-                    className="h-4 w-4 accent-[#E11D25]"
-                  />
-                </label>
-              </div>
             </div>
           )}
         </aside>
 
-        {/* Center Stage: Live 9:16 Remotion Preview + Segment Strip */}
-        <main className="flex-1 flex flex-col items-center justify-between bg-[#0B0B0D] p-5 overflow-hidden">
-          {!project ? (
-            <div className="flex flex-1 flex-col items-center justify-center text-center max-w-md">
-              <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E11D25]/20 to-zinc-900 border border-[#E11D25]/30">
-                <Sparkles className="h-8 w-8 text-[#E11D25]" />
+        {/* Center Stage */}
+        <main
+          className={`${
+            mobileStudioTab === 'preview' ? 'flex' : 'hidden'
+          } lg:flex flex-1 flex-col justify-between p-4 sm:p-5 lg:overflow-y-auto bg-[#F4F2FF]`}
+        >
+          {isAnalyzing ? (
+            <GeneratingPsychologyOverlay />
+          ) : !project ? (
+            <div className="flex-1 flex flex-col items-center justify-center">
+              <div className="relative w-full max-w-2xl rounded-[28px] overflow-hidden border-2 border-[#17143A] bg-[#5546FF] text-white p-6 sm:p-8 shadow-[6px_6px_0px_#17143A]">
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-[#17143A] bg-[#BFFF0A] px-3 py-1 text-[10px] font-black uppercase tracking-wider text-[#17143A]">
+                  <VarenBurstIcon className="w-3 h-3" color="#17143A" /> Global Styles • Free Studio Preview
+                </div>
+                <h2 className="mt-4 font-varen-display text-4xl sm:text-5xl uppercase leading-[0.94]">
+                  CAPTIONS &amp; EDITS{' '}
+                  <span className="font-editorial-serif italic font-bold lowercase text-[#FF7BCA]">
+                    tailored
+                  </span>{' '}
+                  TO YOUR TAKE.
+                </h2>
+                <p className="mt-3 max-w-lg text-xs sm:text-sm text-white/90 leading-relaxed font-medium">
+                  1) Upload raw ≤60s video — AI cuts stutters, repeated words &amp; pauses first. 2) Auto-applies the best worldwide editing style + real B-roll &amp; unique BGM/SFX. 3) Preview 100% free — unlock MP4 via UPI or Wallet (₹29+)!
+                </p>
+
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleLoadDemo}
+                    className="inline-flex items-center gap-2 rounded-full border-2 border-[#17143A] bg-[#BFFF0A] px-5 py-2.5 text-xs font-black text-[#17143A] shadow-[3px_3px_0px_#17143A] hover:bg-[#d2ff4d] transition cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Preview Runtime Demo
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileStudioTab('upload')}
+                    className="lg:hidden inline-flex items-center gap-2 rounded-full border-2 border-white/40 bg-[#4335E0] px-4 py-2.5 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Upload Raw Footage →
+                  </button>
+                  <span className="rounded-full bg-white/15 border border-white/25 px-3 py-1.5 text-[11px] font-bold text-white">
+                    6 Global Creator Styles • Max 60s
+                  </span>
+                </div>
+
+                <div className="mt-7 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[#17143A]">
+                  <div className="rounded-2xl border-2 border-[#17143A] bg-[#FF7BCA] p-3.5 shadow-[3px_3px_0px_#17143A]">
+                    <span className="inline-block rounded-full bg-white px-2.5 py-0.5 text-[10px] font-black uppercase">
+                      Raw Polish →
+                    </span>
+                    <div className="mt-2 font-editorial-serif italic text-base font-bold">
+                      Stutter &amp; Pause Cut
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border-2 border-[#17143A] bg-[#7FE3FF] p-3.5 shadow-[3px_3px_0px_#17143A]">
+                    <span className="inline-block rounded-full bg-white px-2.5 py-0.5 text-[10px] font-black uppercase">
+                      Real Media →
+                    </span>
+                    <div className="mt-2 font-editorial-serif italic text-base font-bold">
+                      B-Roll + Unique BGM/SFX
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border-2 border-[#17143A] bg-[#BFFF0A] p-3.5 shadow-[3px_3px_0px_#17143A]">
+                    <span className="inline-block rounded-full bg-white px-2.5 py-0.5 text-[10px] font-black uppercase">
+                      Strict Pay →
+                    </span>
+                    <div className="mt-2 font-editorial-serif italic text-base font-bold">
+                      Preview Free • ₹29 MP4
+                    </div>
+                  </div>
+                </div>
               </div>
-              <h2 className="text-xl font-bold text-white">
-                Upload Video → Auto Tanglish Editorial Reel
-              </h2>
-              <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
-                Unoda raw vertical video-va upload pannu. AI speech-a listen panni natural{' '}
-                <span className="text-white font-medium">Tanglish kinetic captions</span>,{' '}
-                <span className="text-[#E11D25] font-semibold">crimson red boxes</span>, and{' '}
-                <span className="text-white font-medium">white motion-graphic cards</span> auto-va
-                generate pannum.
-              </p>
-              <button
-                type="button"
-                onClick={handleLoadDemo}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#E11D25] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#D91414] transition"
-              >
-                <Sparkles className="h-4 w-4" />
-                Try Interactive Style Demo
-              </button>
             </div>
           ) : (
             <>
-              {/* Phone Frame Preview */}
-              <div className="flex flex-1 items-center justify-center w-full min-h-0">
+              <div className="flex flex-1 flex-col items-center justify-center min-h-0">
+                <div className="mb-2 flex flex-wrap items-center justify-center gap-2">
+                  {project.rawMaterialsPlan && (
+                    <div className="max-w-md rounded-full border-2 border-[#17143A] bg-white px-3.5 py-1 text-[11px] font-semibold text-[#17143A] shadow-[2px_2px_0px_#17143A] truncate">
+                      <span className="font-black text-[#5546FF]">AI Style:</span>{' '}
+                      {project.rawMaterialsPlan}
+                    </div>
+                  )}
+                  {IS_SAAS_PRODUCTION && !project.paidUnlockToken && (
+                    <button
+                      type="button"
+                      onClick={handleRequestDownloadOrExport}
+                      className="inline-flex items-center gap-1 rounded-full border-2 border-[#17143A] bg-[#BFFF0A] px-3 py-1 text-[11px] font-black text-[#17143A] shadow-[2px_2px_0px_#17143A] cursor-pointer"
+                    >
+                      <Lock className="h-3 w-3" />
+                      Preview Free • Unlock Download (₹
+                      {
+                        getVideoPriceQuote(project.sourceDurationSec || project.durationSec)
+                          .priceInr
+                      }
+                      )
+                    </button>
+                  )}
+                </div>
+
                 <div
-                  className="relative h-full max-h-[640px] aspect-[9/16] rounded-[28px] overflow-hidden border-[3px] border-zinc-800 shadow-[0_24px_80px_rgba(0,0,0,0.75)] bg-black"
+                  onContextMenu={(e) => {
+                    if (IS_SAAS_PRODUCTION && !project.paidUnlockToken) e.preventDefault();
+                  }}
+                  className="flex-1 flex items-center justify-center w-full min-h-0 rounded-[26px] border-2 border-[#17143A] bg-[#C9C4FF]/55 p-3 sm:p-4 select-none"
                 >
-                  <Player
-                    ref={playerRef}
-                    component={ReelComposition as unknown as React.FC<Record<string, unknown>>}
-                    inputProps={{
-                      project,
-                      showSafeZone,
-                    }}
-                    durationInFrames={durationInFrames}
-                    compositionWidth={1080}
-                    compositionHeight={1920}
-                    fps={project.fps}
-                    controls
-                    loop
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                    }}
-                  />
+                  <div className="relative w-full max-w-[320px] sm:max-w-[350px] lg:w-auto lg:max-w-none lg:h-full lg:max-h-[580px] aspect-[9/16] rounded-[24px] overflow-hidden border-[3px] border-[#17143A] shadow-[6px_6px_0px_#17143A] bg-black">
+                    <Player
+                      ref={playerRef}
+                      component={ReelComposition as unknown as React.FC<Record<string, unknown>>}
+                      inputProps={{
+                        project,
+                        showSafeZone,
+                        mediaBaseUrl: getApiBaseUrl() || undefined,
+                      }}
+                      durationInFrames={durationInFrames}
+                      compositionWidth={1080}
+                      compositionHeight={1920}
+                      fps={project.fps}
+                      controls
+                      loop
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Bottom Visual Timeline Strip */}
-              <div className="w-full mt-4 rounded-xl border border-zinc-800/90 bg-[#121216] p-3">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                    <Layers className="h-3.5 w-3.5 text-[#E11D25]" />
-                    Editorial Timeline ({project.durationSec.toFixed(1)}s)
-                  </span>
-                  <span className="text-[11px] text-zinc-500">
-                    Click any beat to jump & edit
-                  </span>
-                </div>
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
-                  {project.segments.map((seg, idx) => {
-                    const isSelected = selectedSegment?.id === seg.id;
-                    const dur = Math.max(0.5, seg.endSec - seg.startSec);
-                    const widthPx = Math.max(105, Math.round(dur * 48));
-                    const label =
-                      seg.type === 'white_card'
-                        ? seg.cardData?.heroStat || seg.cardData?.highlightText || 'White Card'
-                        : seg.words.slice(0, 3).map((w) => w.text).join(' ') || `A-Roll #${idx + 1}`;
+              {/* Manual Timeline Editor (+ Owner-only Live AI Edit Bar hidden in Production SaaS!) */}
+              <div className="w-full mt-3 space-y-2.5">
+                {IS_OWNER_LOCAL_MODE && (
+                  <AiEditPromptBar
+                    project={project}
+                    onUpdated={(updatedProj) => {
+                      commitProjectEdit(updatedProj);
+                      setSelectedSegId(updatedProj.segments[0]?.id || null);
+                    }}
+                  />
+                )}
 
-                    return (
-                      <button
-                        key={seg.id}
-                        type="button"
-                        onClick={() => seekToSegment(seg)}
-                        style={{ minWidth: `${widthPx}px` }}
-                        className={`flex flex-col items-start justify-between rounded-lg border px-2.5 py-2 text-left transition ${
-                          seg.type === 'white_card'
-                            ? 'bg-[#F4F4F4] text-[#141414] border-zinc-300'
-                            : 'bg-zinc-900 text-zinc-100 border-zinc-700'
-                        } ${isSelected ? 'ring-2 ring-[#E11D25]' : 'opacity-85 hover:opacity-100'}`}
-                      >
-                        <div className="flex w-full items-center justify-between gap-2">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
-                              seg.type === 'white_card'
-                                ? 'bg-[#E11D25] text-white'
-                                : 'bg-zinc-700 text-zinc-200'
-                            }`}
-                          >
-                            {seg.type === 'white_card' ? 'CARD' : 'A-ROLL'}
-                          </span>
-                          <span className="text-[10px] opacity-65 font-mono">
-                            {seg.startSec.toFixed(1)}s
-                          </span>
-                        </div>
-                        <span className="mt-1.5 w-full truncate text-xs font-semibold">
-                          {label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <ManualTimelineEditor
+                  project={project}
+                  selectedSegment={selectedSegment}
+                  playerRef={playerRef}
+                  canUndo={undoStack.length > 0}
+                  canRedo={redoStack.length > 0}
+                  onUndo={handleUndo}
+                  onRedo={handleRedo}
+                  onSelectSegment={seekToSegment}
+                  onChangeProject={(updatedProj) => commitProjectEdit(updatedProj)}
+                  onToggleMotion={toggleSegmentType}
+                />
               </div>
             </>
           )}
         </main>
 
-        {/* Right Inspector: Segment / Caption / White Card Editor */}
-        <aside className="w-88 shrink-0 border-l border-zinc-800/80 bg-[#101014] p-4 overflow-y-auto">
-          {!selectedSegment ? (
-            <div className="flex h-full items-center justify-center text-center text-xs text-zinc-500">
-              Select a segment on the timeline to edit Tanglish captions or White Card graphics.
-            </div>
-          ) : (
-            <div className="space-y-5">
-              <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#E11D25]">
-                    {selectedSegment.type === 'white_card'
-                      ? 'White Motion Card'
-                      : 'A-Roll + Kinetic Captions'}
-                  </span>
-                  <div className="text-xs text-zinc-400 font-mono mt-0.5">
-                    {selectedSegment.startSec.toFixed(2)}s → {selectedSegment.endSec.toFixed(2)}s
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => toggleSegmentType(selectedSegment)}
-                  className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:border-[#E11D25] hover:bg-[#E11D25]/15 transition"
-                >
-                  {selectedSegment.type === 'white_card'
-                    ? 'Switch to A-Roll'
-                    : 'Convert to White Card'}
-                </button>
-              </div>
+        {/* Right Inspector with 3 Separate Clean Tabs: Templates | Words | Motion & Cut */}
+        <aside
+          className={`${
+            mobileStudioTab === 'inspector' ? 'flex' : 'hidden'
+          } lg:flex w-full lg:w-92 shrink-0 border-t-2 lg:border-t-0 lg:border-l-2 border-[#17143A] bg-white flex-col lg:overflow-hidden`}
+        >
+          {/* Inspector Mode Tabs */}
+          <div className="grid grid-cols-3 gap-1 border-b border-[#E5DDD3] bg-[#FAF6F0] p-2 shrink-0">
+            {(
+              [
+                { id: 'templates', label: 'Templates' },
+                { id: 'words', label: 'Words' },
+                { id: 'motion', label: 'Motion & Cut' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setInspectorTab(tab.id)}
+                className={`rounded-full py-1.5 text-[11px] font-bold transition ${
+                  inspectorTab === tab.id
+                    ? 'bg-[#121114] text-white'
+                    : 'text-[#57524C] hover:bg-[#EDE6DC]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-              {/* Transition & SFX Controls */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[10px] font-semibold uppercase text-zinc-400 mb-1">
-                    Entry Transition
-                  </label>
-                  <select
-                    value={selectedSegment.transitionIn}
-                    onChange={(e) =>
-                      updateSegment({
-                        ...selectedSegment,
-                        transitionIn: e.target.value as TransitionType,
-                      })
-                    }
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
-                  >
-                    <option value="none">Snappy Cut</option>
-                    <option value="light_sweep">Light Sweep Flash</option>
-                    <option value="whip_zoom">Whip Blur</option>
-                    <option value="flash_cut">White Flash</option>
-                  </select>
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {/* Global Reference Placement & Audio Bar */}
+            {project && (
+              <div className="rounded-2xl border border-[#E5DDD3] bg-[#FAF6F0] p-3 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#121114]">
+                  <Sliders className="h-3.5 w-3.5 text-[#6B2CF5]" />
+                  Placement & Audio Mix
                 </div>
-                <div>
-                  <label className="block text-[10px] font-semibold uppercase text-zinc-400 mb-1">
-                    Transition SFX
-                  </label>
-                  <select
-                    value={selectedSegment.sfxIn}
-                    onChange={(e) =>
-                      updateSegment({
-                        ...selectedSegment,
-                        sfxIn: e.target.value as SfxType,
-                      })
-                    }
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
-                  >
-                    <option value="none">None</option>
-                    <option value="whoosh_pop">Whoosh + Pop</option>
-                    <option value="whoosh">Air Whoosh</option>
-                    <option value="pop">Crisp Pop</option>
-                    <option value="shutter">Camera Shutter</option>
-                  </select>
-                </div>
-              </div>
 
-              {/* Mode-specific Editor */}
-              {selectedSegment.type === 'white_card' ? (
-                <CardInspector segment={selectedSegment} onChange={updateSegment} />
-              ) : (
-                <>
-                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
-                    <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
-                      <span>Punch-in Zoom End</span>
-                      <span>{(selectedSegment.zoomTo ?? 1.05).toFixed(2)}×</span>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <div className="flex justify-between text-[10px] text-[#57524C]">
+                      <span>Vertical Y%</span>
+                      <span className="font-mono font-bold">{Math.round(project.style.captionYPct)}%</span>
                     </div>
                     <input
                       type="range"
-                      min={100}
-                      max={115}
-                      value={Math.round((selectedSegment.zoomTo ?? 1.05) * 100)}
+                      min={25}
+                      max={82}
+                      value={Math.round(project.style.captionYPct)}
+                      onChange={(e) =>
+                        setProject({
+                          ...project,
+                          style: { ...project.style, captionYPct: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full accent-[#6B2CF5]"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[10px] text-[#57524C]">
+                      <span>Words / Beat</span>
+                      <span className="font-mono font-bold">{project.style.wordsPerBeat}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={3}
+                      value={Math.min(3, project.style.wordsPerBeat)}
+                      onChange={(e) =>
+                        setProject({
+                          ...project,
+                          style: { ...project.style, wordsPerBeat: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full accent-[#6B2CF5]"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-[#E5DDD3]">
+                  <div className="flex items-center justify-between">
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#121114] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={project.style.sfxEnabled}
+                        onChange={(e) =>
+                          setProject({
+                            ...project,
+                            style: { ...project.style, sfxEnabled: e.target.checked },
+                          })
+                        }
+                        className="h-3.5 w-3.5 accent-[#6B2CF5]"
+                      />
+                      Real SFX
+                    </label>
+
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#121114] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={project.style.bgmEnabled}
+                        onChange={(e) =>
+                          setProject({
+                            ...project,
+                            style: { ...project.style, bgmEnabled: e.target.checked },
+                          })
+                        }
+                        className="h-3.5 w-3.5 accent-[#6B2CF5]"
+                      />
+                      <Volume2 className="h-3 w-3 text-[#6B2CF5]" />
+                      {project.customBgmUrl?.includes('custom_bgm')
+                        ? 'Custom Song BGM'
+                        : project.customBgmUrl?.includes('ref_bgm')
+                          ? 'Reference BGM'
+                          : project.customBgmSpec
+                            ? `${project.customBgmSpec.bpm} BPM BGM`
+                            : 'BGM Audio'}
+                    </label>
+                  </div>
+
+                  {/* Custom Song / Film BGM Upload + Reference Song Quick Apply + BGM Volume */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      ref={bgmInputRef}
+                      type="file"
+                      accept="audio/*,video/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files?.[0]) handleUploadBgmFile(e.target.files[0]);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={isUploadingBgm}
+                      onClick={() => bgmInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-white px-2.5 py-1 text-[10px] font-extrabold text-[#17143A] hover:bg-[#BFFF0A] transition cursor-pointer"
+                    >
+                      <Music className="h-3 w-3 text-[#5546FF]" />
+                      <Upload className="h-2.5 w-2.5" />
+                      {isUploadingBgm ? 'Loading...' : 'Replace Song / BGM'}
+                    </button>
+
+                    {(project.customBgmUrl || project.style.bgmEnabled) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitProjectEdit({
+                            ...project,
+                            customBgmUrl: undefined,
+                            style: { ...project.style, bgmEnabled: false },
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-full border border-[#17143A]/30 bg-white px-2.5 py-1 text-[10px] font-bold text-[#FF5A3C] hover:bg-[#FF5A3C] hover:text-white transition cursor-pointer"
+                      >
+                        Remove BGM
+                      </button>
+                    )}
+
+                    {project.style.referenceBgmUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitProjectEdit({
+                            ...project,
+                            customBgmUrl: project.style.referenceBgmUrl,
+                            style: { ...project.style, bgmEnabled: true },
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#7FE3FF] px-2.5 py-1 text-[10px] font-extrabold text-[#17143A] cursor-pointer"
+                      >
+                        Use Ref Audio
+                      </button>
+                    )}
+
+                    {project.style.bgmEnabled && (
+                      <div className="flex items-center gap-1.5 ml-auto text-[10px] text-[#57524C]">
+                        <span>Vol</span>
+                        <input
+                          type="range"
+                          min={2}
+                          max={35}
+                          value={Math.round((project.style.bgmVolume ?? 0.08) * 100)}
+                          onChange={(e) =>
+                            setProject({
+                              ...project,
+                              style: {
+                                ...project.style,
+                                bgmVolume: Number(e.target.value) / 100,
+                              },
+                            })
+                          }
+                          className="w-16 accent-[#5546FF]"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Tab 1: Caption Templates & 10 Animations */}
+            {inspectorTab === 'templates' && (
+              <CaptionTemplateGallery
+                currentStyle={project?.style || selectedStyle}
+                onApplyTemplate={handleApplyCaptionTemplate}
+                onChangeAnimation={handleChangeGlobalAnimation}
+              />
+            )}
+
+            {/* Tab 2: Words Typography Editor */}
+            {inspectorTab === 'words' &&
+              (selectedSegment ? (
+                <WordStyleEditor segment={selectedSegment} onChange={updateSegment} />
+              ) : (
+                <div className="py-12 text-center text-xs text-[#6B645C]">
+                  Upload a video or load Demo to edit caption words.
+                </div>
+              ))}
+
+            {/* Tab 3: Motion Graphics, Snappy Entry Transition & Timeline Trim */}
+            {inspectorTab === 'motion' &&
+              (selectedSegment ? (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between border-b border-[#E5DDD3] pb-3">
+                    <div>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-[#5546FF]">
+                        {selectedSegment.type === 'motion_highlight' && <Code2 className="h-3 w-3" />}
+                        {selectedSegment.type === 'motion_highlight'
+                          ? 'Runtime Motion Highlight'
+                          : 'A-Roll Cut'}
+                      </span>
+                      <div className="text-xs text-[#6B645C] font-mono mt-0.5">
+                        Duration: {(selectedSegment.endSec - selectedSegment.startSec).toFixed(2)}s
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleSegmentType(selectedSegment)}
+                      className="rounded-full bg-[#17143A] px-3 py-1.5 text-[11px] font-bold text-[#BFFF0A] hover:bg-[#5546FF] hover:text-white transition cursor-pointer"
+                    >
+                      {selectedSegment.type === 'a_roll'
+                        ? 'Add Motion FX'
+                        : 'Back to Video'}
+                    </button>
+                  </div>
+
+                  {/* Precise Start / End Timeline Placement */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-[#6B645C] mb-1">
+                        Beat Start (s)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={selectedSegment.startSec}
+                        onChange={(e) =>
+                          updateSegment({
+                            ...selectedSegment,
+                            startSec: Math.max(0, parseFloat(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full rounded-xl border border-[#D5C9BC] bg-[#FAF6F0] px-2.5 py-1.5 text-xs text-[#121114]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-[#6B645C] mb-1">
+                        Beat End (s)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={selectedSegment.endSec}
+                        onChange={(e) =>
+                          updateSegment({
+                            ...selectedSegment,
+                            endSec: Math.max(
+                              selectedSegment.startSec + 0.4,
+                              parseFloat(e.target.value) || selectedSegment.startSec + 1
+                            ),
+                          })
+                        }
+                        className="w-full rounded-xl border border-[#D5C9BC] bg-[#FAF6F0] px-2.5 py-1.5 text-xs text-[#121114]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-[#6B645C] mb-1">
+                      Entry Transition (8 Styles)
+                    </label>
+                    <select
+                      value={selectedSegment.transitionIn}
                       onChange={(e) =>
                         updateSegment({
                           ...selectedSegment,
-                          zoomTo: Number(e.target.value) / 100,
+                          transitionIn: e.target.value as TransitionType,
                         })
                       }
-                      className="w-full accent-[#E11D25]"
-                    />
+                      className="w-full rounded-xl border border-[#D5C9BC] bg-[#FAF6F0] px-2.5 py-1.5 text-xs text-[#121114]"
+                    >
+                      <option value="none">Snappy Cut</option>
+                      <option value="light_sweep">Light Sweep Flash</option>
+                      <option value="accent_wipe">Accent Wipe</option>
+                      <option value="whip_zoom">Whip Zoom</option>
+                      <option value="slide_up_card">Slide Up Curtain</option>
+                      <option value="zoom_burst">Zoom Burst</option>
+                      <option value="glitch_cut">Glitch Scan</option>
+                      <option value="flash_cut">Flash Cut</option>
+                    </select>
                   </div>
-                  <WordStyleEditor segment={selectedSegment} onChange={updateSegment} />
-                </>
-              )}
-            </div>
-          )}
+
+                  {/* Optional Custom Film SFX Upload / Remove per beat */}
+                  <div className="rounded-xl border border-[#D5C9BC] bg-[#F4F2FF] p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase text-[#17143A]">
+                      <span>Beat Sound Effect (SFX)</span>
+                      <span className="text-[#5546FF]">
+                        {selectedSegment.customSfxUrl ? 'SFX Active' : 'Silent Cut'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <input
+                        ref={sfxInputRef}
+                        type="file"
+                        accept="audio/*,video/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files?.[0] && selectedSegment) {
+                            handleUploadSfxFile(e.target.files[0], selectedSegment);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={isUploadingSfx}
+                        onClick={() => sfxInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-white px-2.5 py-1 text-[10px] font-extrabold text-[#17143A] hover:bg-[#BFFF0A] cursor-pointer"
+                      >
+                        <Upload className="h-2.5 w-2.5" />
+                        {isUploadingSfx ? 'Uploading...' : 'Upload Film / Custom SFX'}
+                      </button>
+                      {selectedSegment.customSfxUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSegment({ ...selectedSegment, customSfxUrl: undefined })
+                          }
+                          className="rounded-full border border-[#17143A]/25 bg-white px-2.5 py-1 text-[10px] font-bold text-[#FF5A3C] hover:bg-[#FF5A3C] hover:text-white cursor-pointer"
+                        >
+                          Remove Beat SFX
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {selectedSegment.type === 'motion_highlight' && (
+                    <RuntimeMotionInspector
+                      segment={selectedSegment}
+                      style={selectedStyle}
+                      onChange={updateSegment}
+                    />
+                  )}
+                </div>
+              ) : (
+                <div className="py-12 text-center text-xs text-[#6B645C]">
+                  Upload a video or load Demo to edit motion graphics & cuts.
+                </div>
+              ))}
+          </div>
         </aside>
       </div>
+      )}
+
+      {/* Studio Footer Strip (Shown cleanly inside Shorts Studio only, since Landing has full VAREN footer) */}
+      {route === 'studio' && (
+        <footer className="bg-[#17143A] border-t-2 border-[#17143A] px-4 sm:px-6 py-2 text-white flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+          <span className="font-varen-display tracking-wider uppercase text-[#BFFF0A]">
+            ZINGAI STUDIO
+          </span>
+          <span className="font-varen-sans font-semibold text-white/80">
+            Pay-Per-Video: ₹29 (≤30s) • ₹49 (30–45s) • ₹79 (45–60s) • Local Storage Privacy
+          </span>
+        </footer>
+      )}
+
+      {showUpiModal && project && (
+        <UpiPaymentModal
+          purpose="single_video_unlock"
+          title="Unlock Full 1080p MP4 Download"
+          subtitle={`Raw uploaded footage (${(
+            project.sourceDurationSec || project.durationSec
+          ).toFixed(1)}s) → ₹${
+            getVideoPriceQuote(project.sourceDurationSec || project.durationSec).priceInr
+          } (${getVideoPriceQuote(project.sourceDurationSec || project.durationSec).rangeLabel})`}
+          amountInr={getVideoPriceQuote(project.sourceDurationSec || project.durationSec).priceInr}
+          projectId={project.id}
+          projectTitle={project.title}
+          onClose={() => setShowUpiModal(false)}
+          onUnlocked={(unlockToken) => {
+            setShowUpiModal(false);
+            if (unlockToken) {
+              setProject((prev) => (prev ? { ...prev, paidUnlockToken: unlockToken } : prev));
+            }
+            setShowExportModal(true);
+          }}
+        />
+      )}
 
       {showExportModal && project && (
-        <ExportModal project={project} onClose={() => setShowExportModal(false)} />
+        <ExportModal
+          project={project}
+          onClose={() => setShowExportModal(false)}
+          onExportDone={async () => {
+            saveLocalProjectSnapshot(project);
+            if (user) {
+              await logReelMetadataToSupabase(user.id, project, 'exported');
+              if (profile) {
+                const usage = await recordBusinessUsage({
+                  userId: user.id,
+                  currentProfile: profile,
+                  eventType: 'mp4_exported',
+                  creditsDelta: 0,
+                  description: `Exported 1080p MP4: ${project.title}`,
+                  incrementExports: true,
+                });
+                if (usage.profile) setProfile(usage.profile);
+              }
+            }
+          }}
+        />
       )}
     </div>
   );

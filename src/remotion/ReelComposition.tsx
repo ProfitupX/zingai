@@ -1,111 +1,161 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   AbsoluteFill,
   Audio,
   OffthreadVideo,
   Sequence,
+  getRemotionEnvironment,
   interpolate,
-  staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
 import { ReelProject, TimelineSegment } from '../types/timeline';
 import { KineticCaptionLayer } from './components/KineticCaptionLayer';
 import { LightSweepTransition } from './components/LightSweepTransition';
+import { RuntimeMotionFrame } from './components/RuntimeMotionFrame';
 import { SafeZoneOverlay } from './components/SafeZoneOverlay';
-import { WhiteCardRenderer } from './components/WhiteCardRenderer';
 
 export interface ReelCompositionProps {
   project: ReelProject;
   showSafeZone?: boolean;
-  /** Server render uses absolute/local URL, browser uses /media/... */
   videoSrcOverride?: string;
+  mediaBaseUrl?: string;
 }
 
-const SegmentView: React.FC<{
-  segment: TimelineSegment;
+export interface ContiguousMediaRun {
+  id: string;
+  startSec: number;
+  endSec: number;
+  sourceStartSec: number;
+  sourceEndSec: number;
+  segments: TimelineSegment[];
+}
+
+function resolveMediaUrl(url: string | undefined, mediaBaseUrl?: string): string | null {
+  if (!url) return null;
+  if (/^https?:\/\//i.test(url)) return url;
+  if (mediaBaseUrl && url.startsWith('/')) {
+    return `${mediaBaseUrl}${url}`;
+  }
+  return url;
+}
+
+/**
+ * Merges consecutive segments whose source timestamps flow continuously into a single
+ * uninterrupted <OffthreadVideo> element so video + original audio NEVER stutter or hang on cuts.
+ */
+export function buildContiguousMediaRuns(segments: TimelineSegment[]): ContiguousMediaRun[] {
+  const runs: ContiguousMediaRun[] = [];
+  for (const seg of segments) {
+    const prev = runs[runs.length - 1];
+    const isContiguousTimeline = prev && Math.abs(seg.startSec - prev.endSec) <= 0.05;
+    const isContiguousSource = prev && Math.abs(seg.sourceStartSec - prev.sourceEndSec) <= 0.05;
+
+    if (prev && isContiguousTimeline && isContiguousSource) {
+      prev.endSec = seg.endSec;
+      prev.sourceEndSec = seg.sourceEndSec;
+      prev.segments.push(seg);
+    } else {
+      runs.push({
+        id: `run-${seg.id}`,
+        startSec: seg.startSec,
+        endSec: seg.endSec,
+        sourceStartSec: seg.sourceStartSec,
+        sourceEndSec: seg.sourceEndSec,
+        segments: [seg],
+      });
+    }
+  }
+  return runs;
+}
+
+const ContinuousMediaRunView: React.FC<{
+  run: ContiguousMediaRun;
+  runFromFrame: number;
   videoUrl: string;
-  project: ReelProject;
-}> = ({ segment, videoUrl, project }) => {
+}> = ({ run, runFromFrame, videoUrl }) => {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps } = useVideoConfig();
 
-  const sourceStartFrame = Math.max(0, Math.round(segment.sourceStartSec * fps));
-  const sourceEndFrame = Math.max(
-    sourceStartFrame + 1,
-    Math.round(segment.sourceEndSec * fps)
+  const currentSec = (runFromFrame + frame) / fps;
+  const activeSeg =
+    run.segments.find((s) => currentSec >= s.startSec - 0.001 && currentSec < s.endSec) ||
+    run.segments[run.segments.length - 1];
+
+  const motion = activeSeg?.runtimeMotion;
+  const isFullscreenVisual =
+    activeSeg?.type === 'motion_highlight' && motion?.mode === 'fullscreen';
+  const isSplitPip =
+    activeSeg?.type === 'motion_highlight' && motion?.mode === 'split_pip';
+
+  const segStartFrame = Math.round((activeSeg?.startSec ?? run.startSec) * fps);
+  const segDurFrames = Math.max(
+    1,
+    Math.round(((activeSeg?.endSec ?? run.endSec) - (activeSeg?.startSec ?? run.startSec)) * fps)
   );
+  const localFrame = Math.max(0, runFromFrame + frame - segStartFrame);
 
-  const zoomFrom = segment.zoomFrom ?? 1.0;
-  const zoomTo = segment.zoomTo ?? 1.05;
-  const scale = interpolate(frame, [0, Math.max(durationInFrames, 1)], [zoomFrom, zoomTo], {
+  const zoomFrom = activeSeg?.zoomFrom ?? 1.0;
+  const zoomTo = activeSeg?.zoomTo ?? 1.04;
+  const panFrom = activeSeg?.panXFrom ?? 0;
+  const panTo = activeSeg?.panXTo ?? 0;
+
+  const scale = interpolate(localFrame, [0, segDurFrames], [zoomFrom, zoomTo], {
+    extrapolateRight: 'clamp',
+  });
+  const panX = interpolate(localFrame, [0, segDurFrames], [panFrom, panTo], {
     extrapolateRight: 'clamp',
   });
 
-  const sfxFile =
-    segment.sfxIn === 'whoosh'
-      ? staticFile('sfx/whoosh.wav')
-      : segment.sfxIn === 'pop'
-      ? staticFile('sfx/pop.wav')
-      : segment.sfxIn === 'shutter'
-      ? staticFile('sfx/shutter.wav')
-      : segment.sfxIn === 'whoosh_pop'
-      ? staticFile('sfx/whoosh_pop.wav')
-      : null;
+  const sourceStartFrame = Math.max(0, Math.round(run.sourceStartSec * fps));
+  const sourceEndFrame = Math.max(
+    sourceStartFrame + 1,
+    Math.round(run.sourceEndSec * fps)
+  );
 
   return (
-    <AbsoluteFill style={{ backgroundColor: '#0A0A0C' }}>
-      {/* Original Video + Audio Layer (always runs so voice continues smoothly over white cards) */}
-      {videoUrl && (
+    <AbsoluteFill
+      style={
+        isSplitPip
+          ? {
+              top: '55%',
+              height: '45%',
+              left: '40px',
+              right: '40px',
+              width: 'auto',
+              borderRadius: '54px 54px 0 0',
+              overflow: 'hidden',
+              boxShadow: '0 -12px 45px rgba(0, 0, 0, 0.28)',
+            }
+          : {
+              transform: `scale(${!isFullscreenVisual ? scale : 1}) translateX(${
+                !isFullscreenVisual ? panX : 0
+              }px)`,
+              transformOrigin: '50% 42%',
+              opacity: !isFullscreenVisual ? 1 : 0,
+              filter: !isFullscreenVisual ? 'contrast(1.05) saturate(1.06)' : 'none',
+              pointerEvents: !isFullscreenVisual ? 'auto' : 'none',
+            }
+      }
+    >
+      <OffthreadVideo
+        src={videoUrl}
+        startFrom={sourceStartFrame}
+        endAt={sourceEndFrame}
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+        }}
+      />
+      {!isFullscreenVisual && (
         <AbsoluteFill
           style={{
-            transform: `scale(${segment.type === 'a_roll' ? scale : 1})`,
-            transformOrigin: '50% 42%',
-            opacity: segment.type === 'a_roll' ? 1 : 0,
+            background:
+              'linear-gradient(180deg, rgba(0,0,0,0.12) 0%, rgba(0,0,0,0) 36%, rgba(0,0,0,0.44) 85%, rgba(0,0,0,0.62) 100%)',
+            pointerEvents: 'none',
           }}
-        >
-          <OffthreadVideo
-            src={videoUrl}
-            startFrom={sourceStartFrame}
-            endAt={sourceEndFrame}
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-            }}
-          />
-          {/* Subtle bottom contrast gradient so white kinetic captions always pop cleanly */}
-          {segment.type === 'a_roll' && (
-            <AbsoluteFill
-              style={{
-                background:
-                  'linear-gradient(180deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.42) 85%, rgba(0,0,0,0.6) 100%)',
-                pointerEvents: 'none',
-              }}
-            />
-          )}
-        </AbsoluteFill>
-      )}
-
-      {/* White Motion-Graphics Card or A-Roll Kinetic Captions */}
-      {segment.type === 'white_card' && segment.cardData ? (
-        <WhiteCardRenderer card={segment.cardData} style={project.style} />
-      ) : (
-        <KineticCaptionLayer
-          words={segment.words}
-          segmentStartSec={segment.startSec}
-          style={project.style}
         />
-      )}
-
-      {/* Entry Transition Flash / Sweep */}
-      {segment.transitionIn !== 'none' && (
-        <LightSweepTransition type={segment.transitionIn} />
-      )}
-
-      {/* Transition SFX */}
-      {project.style.sfxEnabled && sfxFile && (
-        <Audio src={sfxFile} volume={project.style.sfxVolume} />
       )}
     </AbsoluteFill>
   );
@@ -115,34 +165,155 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
   project,
   showSafeZone = false,
   videoSrcOverride,
+  mediaBaseUrl,
 }) => {
   const { fps } = useVideoConfig();
   const resolvedVideoUrl = videoSrcOverride || project.videoUrl;
+  const bgmUrl = resolveMediaUrl(project.customBgmUrl, mediaBaseUrl);
+
+  const mediaRuns = useMemo(
+    () => buildContiguousMediaRuns(project.segments),
+    [project.segments]
+  );
+
+  // Auto-duck AI-composed BGM under speech, swell cleanly during fullscreen motion highlights
+  const getBgmVolume = (frame: number) => {
+    const sec = frame / fps;
+    const activeSeg = project.segments.find((s) => sec >= s.startSec && sec < s.endSec);
+    const base = project.style.bgmVolume;
+    if (
+      activeSeg?.type === 'motion_highlight' &&
+      activeSeg.runtimeMotion?.mode === 'fullscreen'
+    ) {
+      return Math.min(0.36, base * 1.45);
+    }
+    return base;
+  };
+
+  const isServerRendering = getRemotionEnvironment().isRendering;
+  const premountFrames = isServerRendering ? 0 : Math.round(fps * 0.75);
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#0A0A0C' }}>
-      {/* Background subtle lo-fi beat ducked under voice */}
-      {project.style.bgmEnabled && (
-        <Audio
-          src={staticFile('sfx/lofi_beat.wav')}
-          volume={project.style.bgmVolume}
-          loop
-        />
+      {project.style.bgmEnabled && bgmUrl && (
+        <Audio src={bgmUrl} volume={getBgmVolume} loop />
       )}
 
+      {/* LAYER 1 (zIndex 5): Fullscreen & Split-PiP AI Motion Graphics + Vector Illustrations */}
+      {project.segments.map((segment) => {
+        const motion = segment.runtimeMotion;
+        const hasMotionBackdrop =
+          segment.type === 'motion_highlight' &&
+          motion &&
+          (motion.mode === 'fullscreen' || motion.mode === 'split_pip');
+
+        if (!hasMotionBackdrop || !motion) return null;
+
+        const from = Math.max(0, Math.round(segment.startSec * fps));
+        const durationInFrames = Math.max(
+          1,
+          Math.round((segment.endSec - segment.startSec) * fps)
+        );
+
+        return (
+          <Sequence
+            key={`bg-${segment.id}`}
+            from={from}
+            durationInFrames={durationInFrames}
+            style={{ zIndex: 5 }}
+          >
+            <RuntimeMotionFrame
+              id={segment.id}
+              motion={motion}
+              splitPip={motion.mode === 'split_pip'}
+              mediaBaseUrl={mediaBaseUrl}
+            />
+          </Sequence>
+        );
+      })}
+
+      {/* LAYER 2 (zIndex 12): Uninterrupted Video + Original Audio Runs (zero remount stutters) */}
+      {resolvedVideoUrl &&
+        mediaRuns.map((run, rIdx) => {
+          const from = Math.max(0, Math.round(run.startSec * fps));
+          const durationInFrames = Math.max(
+            1,
+            Math.round((run.endSec - run.startSec) * fps)
+          );
+          return (
+            <Sequence
+              key={run.id}
+              from={from}
+              durationInFrames={durationInFrames}
+              premountFor={rIdx > 0 ? premountFrames : 0}
+              style={{ zIndex: 12 }}
+            >
+              <ContinuousMediaRunView
+                run={run}
+                runFromFrame={from}
+                videoUrl={resolvedVideoUrl}
+              />
+            </Sequence>
+          );
+        })}
+
+      {/* LAYER 3 (zIndex 25): Foreground Overlay Motion, Captions, Optional Transition & SFX */}
       {project.segments.map((segment) => {
         const from = Math.max(0, Math.round(segment.startSec * fps));
         const durationInFrames = Math.max(
           1,
           Math.round((segment.endSec - segment.startSec) * fps)
         );
+        const sfxUrl = resolveMediaUrl(segment.customSfxUrl, mediaBaseUrl);
+        const motion = segment.runtimeMotion;
+        const isFullscreenMotion =
+          segment.type === 'motion_highlight' && motion?.mode === 'fullscreen';
+        const isSplitPip =
+          segment.type === 'motion_highlight' && motion?.mode === 'split_pip';
+        const isOverlayMotion = Boolean(
+          segment.type === 'motion_highlight' && motion && motion.mode === 'overlay'
+        );
+
         return (
-          <Sequence key={segment.id} from={from} durationInFrames={durationInFrames}>
-            <SegmentView
-              segment={segment}
-              videoUrl={resolvedVideoUrl}
-              project={project}
-            />
+          <Sequence
+            key={`fg-${segment.id}`}
+            from={from}
+            durationInFrames={durationInFrames}
+            style={{ zIndex: 25, pointerEvents: 'none' }}
+          >
+            <AbsoluteFill style={{ pointerEvents: 'none' }}>
+              {isOverlayMotion && motion && (
+                <RuntimeMotionFrame
+                  id={segment.id}
+                  motion={motion}
+                  splitPip={false}
+                  mediaBaseUrl={mediaBaseUrl}
+                />
+              )}
+
+              {segment.words.length > 0 && (
+                <KineticCaptionLayer
+                  words={segment.words}
+                  segmentStartSec={segment.startSec}
+                  style={project.style}
+                  splitPip={Boolean(isSplitPip)}
+                  fullscreenMotion={Boolean(isFullscreenMotion)}
+                  fullscreenBgColor={motion?.bgColor}
+                  animationOverride={segment.captionAnimation}
+                />
+              )}
+
+              {segment.transitionIn !== 'none' && (
+                <LightSweepTransition
+                  type={segment.transitionIn}
+                  accentColor={project.style.primaryAccent}
+                />
+              )}
+
+              {project.style.sfxEnabled && sfxUrl && (
+                <Audio src={sfxUrl} volume={project.style.sfxVolume} />
+              )}
+            </AbsoluteFill>
           </Sequence>
         );
       })}
