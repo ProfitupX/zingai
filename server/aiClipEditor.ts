@@ -266,11 +266,9 @@ INSTRUCTIONS:
     }
     if (typeof u.primaryAccent === 'string') nextStyle.primaryAccent = u.primaryAccent;
     if (typeof u.bgmEnabled === 'boolean') nextStyle.bgmEnabled = u.bgmEnabled;
-    if (typeof u.sfxEnabled === 'boolean') nextStyle.sfxEnabled = u.sfxEnabled;
-    if (u.disableTransitions) {
-      nextStyle.preferredTransition = 'none';
-      nextSegments = nextSegments.map((s) => ({ ...s, transitionIn: 'none' }));
-    }
+    nextStyle.sfxEnabled = false;
+    nextStyle.preferredTransition = 'none';
+    nextSegments = nextSegments.map((s) => ({ ...s, transitionIn: 'none', customSfxUrl: undefined }));
   }
 
   if (newMotionTargets.length > 0) {

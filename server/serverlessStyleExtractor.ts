@@ -147,8 +147,8 @@ Inspect the reference video's EXACT visual captions, cuts, B-roll usage, and lay
    - captionTextColor, primaryAccent, highlightTextColor, cardBgColor, cardTextColor (exact measured hex codes).
    - avgShotLengthSec (1.2 to 4.5), zoomIntensity (1.02 to 1.12).
    - highlightFrequency: "none" (pure A-roll captions), "balanced", or "high".
-   - preferredTransition: ("light_sweep" | "whip_zoom" | "none").
-   - bgmEnabled & sfxEnabled (booleans).
+   - preferredTransition: "none".
+   - bgmEnabled (boolean) & sfxEnabled (always false).
    - presetName (2-4 words) & referenceSummary (1 concise sentence).`;
 }
 
@@ -210,11 +210,9 @@ export function parseExtractedStyleJson(parsed: any, mode: 'video' | 'keyframes'
     highlightFrequency: ['none', 'balanced', 'high'].includes(parsed.highlightFrequency)
       ? parsed.highlightFrequency
       : 'balanced',
-    preferredTransition: (['none', 'light_sweep', 'whip_zoom'].includes(parsed.preferredTransition)
-      ? parsed.preferredTransition
-      : 'light_sweep') as TransitionType,
+    preferredTransition: 'none' as TransitionType,
     bgmEnabled: typeof parsed.bgmEnabled === 'boolean' ? parsed.bgmEnabled : true,
-    sfxEnabled: typeof parsed.sfxEnabled === 'boolean' ? parsed.sfxEnabled : true,
+    sfxEnabled: false,
     referenceClone: {
       enabled: true,
       allowedWordStyles:

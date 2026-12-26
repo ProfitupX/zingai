@@ -143,7 +143,33 @@ export async function analyzeVideoWithServerlessPipeline(
   };
 
   const motionSegs = finalProject.segments.filter((s) => s.type === 'motion_highlight');
-  if (motionSegs.length > 0) {
+  const bgmMood = finalProject.customBgmSpec?.moodLabel || 'chill lofi instrumental';
+
+  const fetchOpenSourceBgmUrl = async (): Promise<string | undefined> => {
+    if (finalProject.style.bgmEnabled === false || finalProject.customBgmUrl) {
+      return finalProject.customBgmUrl;
+    }
+    try {
+      const bgmRes = await fetch(
+        apiUrl(
+          `/api/bgm?mood=${encodeURIComponent(bgmMood)}&seed=${encodeURIComponent(finalProject.id)}`
+        )
+      );
+      if (bgmRes.ok) {
+        const bgmData = await parseApiJson<{ bgmUrl?: string }>(
+          bgmRes,
+          'Open-source BGM lookup failed'
+        );
+        return bgmData.bgmUrl || undefined;
+      }
+    } catch {
+      // Fallback handled cleanly below by hydrateProjectBrowserAudio
+    }
+    return undefined;
+  };
+
+  const fetchMotionScenes = async (): Promise<Record<string, TimelineSegment['runtimeMotion']>> => {
+    if (motionSegs.length === 0) return {};
     try {
       const motionRes = await fetch(apiUrl('/api/motion'), {
         method: 'POST',
@@ -159,16 +185,34 @@ export async function analyzeVideoWithServerlessPipeline(
         const motionData = await parseApiJson<{
           scenesById?: Record<string, TimelineSegment['runtimeMotion']>;
         }>(motionRes, 'Visual media lookup failed');
-        const scenesById = motionData.scenesById || {};
-        finalProject = {
-          ...finalProject,
-          segments: finalProject.segments.map((seg) =>
-            scenesById[seg.id] ? { ...seg, runtimeMotion: scenesById[seg.id] } : seg
-          ),
-        };
+        return motionData.scenesById || {};
       }
     } catch {
-      // Populate clean local visual template fallback below
+      // Populate clean local visual fallback below
+    }
+    return {};
+  };
+
+  const [resolvedBgmUrl, scenesById] = await Promise.all([
+    fetchOpenSourceBgmUrl(),
+    fetchMotionScenes(),
+  ]);
+
+  if (resolvedBgmUrl) {
+    finalProject = {
+      ...finalProject,
+      customBgmUrl: resolvedBgmUrl,
+    };
+  }
+
+  if (motionSegs.length > 0) {
+    if (Object.keys(scenesById).length > 0) {
+      finalProject = {
+        ...finalProject,
+        segments: finalProject.segments.map((seg) =>
+          scenesById[seg.id] ? { ...seg, runtimeMotion: scenesById[seg.id] } : seg
+        ),
+      };
     }
 
     let fallbackSeed = 0;

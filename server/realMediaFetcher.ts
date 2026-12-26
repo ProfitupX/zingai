@@ -4,6 +4,10 @@ import ffmpegPath from 'ffmpeg-static';
 import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
+import {
+  getOpenSourceBgmCandidates,
+  resolveOpenSourceBgmTrack,
+} from './openSourceBgm';
 
 const execFileAsync = promisify(execFile);
 
@@ -598,27 +602,28 @@ export async function fetchRealBgmAsset(
     }
   }
 
-  // Zero-Key Openverse Music Track Fallback (unique selection per video variationSeed)
-  const ovUrl = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(cleanQ)}&page_size=10`;
-  const ovData = await fetchJsonSafe(ovUrl);
-  if (Array.isArray(ovData?.results)) {
-    const pool = rotateArrayBySeed<any>(ovData.results, variationSeed || cleanQ);
-    for (const r of pool) {
-      const audioUrl = r?.url;
-      if (typeof audioUrl === 'string') {
-        const tmpRaw = path.join(BGM_CACHE_DIR, `${key}_raw`);
-        const ok = await downloadBinarySafe(audioUrl, tmpRaw, 'audio/', 15000, 15 * 1024 * 1024);
-        if (ok) {
-          const mp3Ok = await extractCleanBgmAudio(tmpRaw, cachedMp3, 90);
-          fs.unlink(tmpRaw, () => {});
-          if (mp3Ok) {
-            return {
-              url: `/media/media_cache/bgm/${key}.mp3`,
-              query: cleanQ,
-              sourceName: `Openverse Music: ${r.title || cleanQ}`,
-            };
-          }
-        }
+  // Zero-Key Open-Source CC0 / CC-BY Music Fallback (Internet Archive royalty-free collections)
+  const archiveCandidates = getOpenSourceBgmCandidates(cleanQ, variationSeed);
+  const dynamicCandidate = await resolveOpenSourceBgmTrack(cleanQ, variationSeed, 8_000_000);
+  const orderedPool = dynamicCandidate
+    ? [
+        dynamicCandidate,
+        ...archiveCandidates.filter((c) => c.url !== dynamicCandidate.url),
+      ]
+    : archiveCandidates;
+
+  for (const track of orderedPool.slice(0, 6)) {
+    const tmpRaw = path.join(BGM_CACHE_DIR, `${key}_raw`);
+    const ok = await downloadBinarySafe(track.url, tmpRaw, 'audio/', 15000, 15 * 1024 * 1024);
+    if (ok) {
+      const mp3Ok = await extractCleanBgmAudio(tmpRaw, cachedMp3, 90);
+      fs.unlink(tmpRaw, () => {});
+      if (mp3Ok) {
+        return {
+          url: `/media/media_cache/bgm/${key}.mp3`,
+          query: cleanQ,
+          sourceName: track.sourceName || `Open-Source Music: ${track.title}`,
+        };
       }
     }
   }

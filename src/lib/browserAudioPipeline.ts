@@ -510,34 +510,35 @@ export function composeCustomBgmBlobUrl(spec: CustomBgmSpec): string {
  * or restored from localStorage has valid live `blob:` audio URLs ready for playback & MP4 export.
  */
 export function hydrateProjectBrowserAudio(project: ReelProject): ReelProject {
+  const bgmEnabled = project.style.bgmEnabled !== false;
   const needsBgmUrl =
-    !project.customBgmUrl ||
-    (!project.customBgmUrl.startsWith('blob:') &&
-      !project.customBgmUrl.startsWith('/media/') &&
-      !project.customBgmUrl.startsWith('http'));
+    bgmEnabled &&
+    (!project.customBgmUrl ||
+      (!project.customBgmUrl.startsWith('blob:') &&
+        !project.customBgmUrl.startsWith('/media/') &&
+        !project.customBgmUrl.startsWith('/api/') &&
+        !project.customBgmUrl.startsWith('http')));
 
   const customBgmUrl =
     needsBgmUrl && project.customBgmSpec
       ? composeCustomBgmBlobUrl(project.customBgmSpec)
       : project.customBgmUrl;
 
-  const segments = project.segments.map((seg) => {
-    const needsSfx =
-      !seg.customSfxUrl ||
-      (!seg.customSfxUrl.startsWith('blob:') &&
-        !seg.customSfxUrl.startsWith('/media/') &&
-        !seg.customSfxUrl.startsWith('http'));
-    if (needsSfx && seg.customSfxSpec) {
-      return {
-        ...seg,
-        customSfxUrl: synthesizeCustomSfxBlobUrl(seg.customSfxSpec),
-      };
-    }
-    return seg;
-  });
+  const segments = project.segments.map((seg) => ({
+    ...seg,
+    transitionIn: 'none' as const,
+    customSfxUrl: undefined,
+    customSfxSpec: undefined,
+  }));
 
   return {
     ...project,
+    style: {
+      ...project.style,
+      preferredTransition: 'none',
+      sfxEnabled: false,
+      sfxVolume: 0,
+    },
     customBgmUrl,
     segments,
   };

@@ -3,17 +3,15 @@ import path from 'path';
 import {
   CaptionMode,
   CustomBgmSpec,
-  CustomSfxSpec,
   ReelProject,
   StyleDNA,
   TimelineSegment,
 } from '../src/types/timeline';
-import { composeCustomBgm, synthesizeCustomSfx } from './customAudioSynth';
+import { composeCustomBgm } from './customAudioSynth';
 import { extractSpeechWindowsFromWav, SilenceGap } from './mediaProcessor';
 import {
   fetchMotionGraphicPhotoAsset,
   fetchRealBgmAsset,
-  fetchRealSfxAsset,
 } from './realMediaFetcher';
 import {
   callGeminiWithRetry,
@@ -86,7 +84,6 @@ export async function generateCaptionEditWithGemini(
 
   const briefsMap = new Map(Object.entries(stage1.motionBriefs));
   const imgQueriesMap = new Map(Object.entries(stage1.motionImageQueries));
-  const sfxQueriesMap = new Map(Object.entries(stage1.sfxQueries));
 
   await generateRuntimeMotionScenes(
     apiKey,
@@ -96,50 +93,35 @@ export async function generateCaptionEditWithGemini(
     imgQueriesMap
   );
 
-  // Local Express disk audio synthesis & caching
+  // Local Express disk audio synthesis & open-source BGM caching (transitions & beat SFX disabled)
   const audioDir = path.resolve(process.cwd(), 'uploads', 'audio');
   fs.mkdirSync(audioDir, { recursive: true });
 
   const customBgmSpec: CustomBgmSpec = project.customBgmSpec!;
-  const realBgm = await fetchRealBgmAsset(
-    customBgmSpec.moodLabel || 'chill hip hop lofi',
-    input.projectId
-  );
-  if (realBgm) {
-    project.customBgmUrl = realBgm.url;
-  } else {
-    const bgmFile = composeCustomBgm(
-      customBgmSpec,
-      path.join(audioDir, `${input.projectId}_bgm.wav`)
+  if (project.style.bgmEnabled !== false) {
+    const realBgm = await fetchRealBgmAsset(
+      customBgmSpec.moodLabel || 'chill hip hop lofi',
+      input.projectId
     );
-    project.customBgmUrl = `/media/audio/${encodeURIComponent(bgmFile)}`;
+    if (realBgm) {
+      project.customBgmUrl = realBgm.url;
+    } else {
+      const bgmFile = composeCustomBgm(
+        customBgmSpec,
+        path.join(audioDir, `${input.projectId}_bgm.wav`)
+      );
+      project.customBgmUrl = `/media/audio/${encodeURIComponent(bgmFile)}`;
+    }
   }
 
-  await Promise.all(
-    project.segments.map(async (seg, i) => {
-      const needsSfx = seg.type === 'motion_highlight' || seg.transitionIn !== 'none';
-      if (!needsSfx) return;
-      const q =
-        sfxQueriesMap.get(seg.id) ||
-        (seg.transitionIn !== 'none' ? 'whoosh air transition' : 'subtle pop click');
-      const realSfx = await fetchRealSfxAsset(q, `${input.projectId}_${i}`);
-      if (realSfx) {
-        seg.customSfxUrl = realSfx.url;
-        return;
-      }
-      const fallbackSfxSpec: CustomSfxSpec = seg.customSfxSpec || {
-        kind: seg.transitionIn !== 'none' ? 'noise_sweep' : 'tone_pop',
-        startFreqHz: 520,
-        endFreqHz: 180,
-        durationMs: 260,
-      };
-      const sfxFile = synthesizeCustomSfx(
-        fallbackSfxSpec,
-        path.join(audioDir, `${input.projectId}_sfx_${i}.wav`)
-      );
-      seg.customSfxUrl = `/media/audio/${encodeURIComponent(sfxFile)}`;
-    })
-  );
+  project.style.preferredTransition = 'none';
+  project.style.sfxEnabled = false;
+  project.segments = project.segments.map((seg) => ({
+    ...seg,
+    transitionIn: 'none',
+    customSfxUrl: undefined,
+    customSfxSpec: undefined,
+  }));
 
   return project;
 }

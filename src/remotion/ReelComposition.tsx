@@ -11,7 +11,6 @@ import {
 import { computeSegmentCameraTransform } from '../lib/canvasCaptionRenderer';
 import { ReelProject, TimelineSegment } from '../types/timeline';
 import { KineticCaptionLayer } from './components/KineticCaptionLayer';
-import { LightSweepTransition } from './components/LightSweepTransition';
 import { RuntimeMotionFrame } from './components/RuntimeMotionFrame';
 import { SafeZoneOverlay } from './components/SafeZoneOverlay';
 
@@ -260,14 +259,13 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
           );
         })}
 
-      {/* LAYER 3 (zIndex 25): Foreground Overlay Motion, Captions, Optional Transition & SFX */}
+      {/* LAYER 3 (zIndex 25): Foreground Overlay Motion & Captions */}
       {project.segments.map((segment) => {
         const from = Math.max(0, Math.round(segment.startSec * fps));
         const durationInFrames = Math.max(
           1,
           Math.round((segment.endSec - segment.startSec) * fps)
         );
-        const sfxUrl = resolveMediaUrl(segment.customSfxUrl, mediaBaseUrl);
         const motion = segment.runtimeMotion;
         const isFullscreenMotion =
           segment.type === 'motion_highlight' && motion?.mode === 'fullscreen';
@@ -305,17 +303,6 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
                   fullscreenBgColor={motion?.bgColor}
                   animationOverride={segment.captionAnimation}
                 />
-              )}
-
-              {segment.transitionIn !== 'none' && (
-                <LightSweepTransition
-                  type={segment.transitionIn}
-                  accentColor={project.style.primaryAccent}
-                />
-              )}
-
-              {project.style.sfxEnabled && sfxUrl && (
-                <Audio src={sfxUrl} volume={project.style.sfxVolume} />
               )}
             </AbsoluteFill>
           </Sequence>

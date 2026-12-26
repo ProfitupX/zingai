@@ -27,7 +27,7 @@ const DEFAULT_PROJECT: ReelProject = {
       endSec: 4,
       sourceStartSec: 0,
       sourceEndSec: 4,
-      transitionIn: 'light_sweep',
+      transitionIn: 'none',
       words: [],
       runtimeMotion: {
         mode: 'fullscreen',

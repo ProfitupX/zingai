@@ -589,11 +589,11 @@ ${worldStyleCatalog}`
 
   const typographyGuidance = cloned
     ? `STRICT 1:1 CLONE WORD STYLES: Use strictly [${allowedList.join(', ')}].`
-    : `RICH MIXED TYPOGRAPHY & CINEMATIC TRANSITIONS:
+    : `RICH MIXED TYPOGRAPHY & CLEAN CUTS:
 - Across every 10-16 words, AT LEAST 7 to 12 words MUST use varied expressive styles across "bold", "serif_italic", "script", "highlight_box", "lime_sticker", "pink_glow", "underline", "circle_sketch", "gradient_text", "mono_badge", "marker_highlight", "shadow_3d". (Avoid overusing hollow "outline_stroke" on outdoor bright videos.)
-- Transitions: Use "none" on normal dialogue cuts! Place a crisp "${style.preferredTransition || 'light_sweep'}" / "whip_zoom" / "accent_wipe" ONLY on 1 to 3 key "motion_highlight" entries spaced at least 4.0s apart — NEVER flash on every cut.`;
+- Transitions: Always set "transitionIn": "none" (clean direct cuts, zero flash/sweep transition overlays).`;
 
-  return `You are an elite Reels Editorial Director, Story-First Editor, Motion-Graphics Art Director, and Sound Designer.
+  return `You are an elite Reels Editorial Director, Story-First Editor, and Motion-Graphics Art Director.
 Preserve natural storytelling, emotional & cinematic breathing pauses — ONLY remove actual awkward stutters ("uhh/umm/err"), accidental false-starts, or dead gaps longer than 1.2s. If the raw recording already flows well, keep its natural cadence intact!
 Build a clean, high-retention edit plan for these ${words.length} verbatim words (raw duration: ${durationSec.toFixed(2)}s).
 
@@ -607,10 +607,9 @@ ${styleChoiceInstruction}
 
 ${highlightGuidance}
 
-UNIQUE AUDIO DESIGN PER VIDEO:
+UNIQUE BACKGROUND MUSIC PER VIDEO:
 - Keep spoken voice crystal clear.
-- Compose a topic-tailored "customBgmSpec" with specific moodLabel & unique chord/tempo parameters.
-- Provide subtle, tasteful "sfxQuery" + soft "customSfxSpec" ONLY on "motion_highlight" entries.
+- Compose a topic-tailored "customBgmSpec" with specific moodLabel & unique chord/tempo parameters for open-source background music matching (NO per-beat SFX needed — leave "sfxQuery": "").
 
 RAW CLEANING & SEGMENT RULES:
 1. Only put clear filler/stutter/false-start word indices into "discardWordIndices" and set "dropSegment": true ONLY on actual dead noise or accidental mic-check intro/outro chatter — NEVER delete meaningful storytelling pauses.
@@ -777,14 +776,7 @@ export function buildContiguousTimelineFromWords(
     const beatType = wantsMotion ? 'motion_highlight' : 'a_roll';
     const segDur = end - start;
 
-    const chosenTransition: TransitionType =
-      wantsMotion &&
-      VALID_TRANSITIONS.includes(seg.transitionIn) &&
-      seg.transitionIn !== 'none' &&
-      seg.transitionIn !== 'flash_cut' &&
-      seg.transitionIn !== 'glitch_cut'
-        ? seg.transitionIn
-        : 'none';
+    const chosenTransition: TransitionType = 'none';
 
     // Default to cohesive split_pip so storytelling speaker stays anchored without abrupt dark flashes
     const visualMode: 'fullscreen' | 'split_pip' | 'overlay' =
@@ -820,9 +812,6 @@ export function buildContiguousTimelineFromWords(
       if (typeof seg.imageQuery === 'string' && seg.imageQuery.trim()) {
         imageQueries.set(headId, seg.imageQuery.trim());
       }
-      if (typeof seg.sfxQuery === 'string' && seg.sfxQuery.trim()) {
-        sfxQueries.set(headId, seg.sfxQuery.trim());
-      }
 
       const pickedTemplate: VisualTemplateId | undefined = VALID_VISUAL_TEMPLATES.includes(
         seg.templateId
@@ -844,8 +833,8 @@ export function buildContiguousTimelineFromWords(
         sourceEndSec: splitAt,
         zoomFrom: 1.0,
         zoomTo: 1.04,
-        transitionIn: chosenTransition,
-        customSfxSpec: seg.customSfxSpec || undefined,
+        transitionIn: 'none',
+        customSfxSpec: undefined,
         words: headWords,
         _dropSegment: Boolean(seg.dropSegment),
         runtimeMotion: {
@@ -929,7 +918,7 @@ export function buildContiguousTimelineFromWords(
         panXFrom: typeof seg.panXFrom === 'number' ? seg.panXFrom : i % 2 === 0 ? -6 : 6,
         panXTo: typeof seg.panXTo === 'number' ? seg.panXTo : i % 2 === 0 ? 6 : -6,
         transitionIn: chosenTransition,
-        customSfxSpec: seg.customSfxSpec || undefined,
+        customSfxSpec: undefined,
         words: enrichedWords,
         _dropSegment: Boolean(seg.dropSegment),
         runtimeMotion: wantsMotion
@@ -1063,8 +1052,6 @@ export function buildContiguousTimelineFromWords(
     }
 
     let motionSeen = 0;
-    let transitionsSeen = 0;
-    let lastTransitionSec = -10;
     for (let mi = 0; mi < mergedChunks.length; mi++) {
       const c = mergedChunks[mi];
       if (c.type === 'motion_highlight') {
@@ -1073,26 +1060,12 @@ export function buildContiguousTimelineFromWords(
         if (segDur < 1.25 || motionSeen >= 6) {
           c.type = 'a_roll';
           c.runtimeMotion = undefined;
-          c.transitionIn = 'none';
         } else {
           motionSeen++;
         }
       }
-      if (mi === 0 || c.type !== 'motion_highlight') {
-        c.transitionIn = 'none';
-      } else if (c.transitionIn !== 'none') {
-        // Space transitions at least 4.5s apart & cap at 2 per Reel so cuts never strobe/blink
-        if (transitionsSeen >= 2 || c.startSec - lastTransitionSec < 4.5) {
-          c.transitionIn = 'none';
-        } else {
-          transitionsSeen++;
-          lastTransitionSec = c.startSec;
-        }
-      } else if (transitionsSeen < 1 && mi > 0 && c.startSec - lastTransitionSec >= 5.0) {
-        c.transitionIn = 'light_sweep';
-        transitionsSeen++;
-        lastTransitionSec = c.startSec;
-      }
+      c.transitionIn = 'none';
+      c.customSfxSpec = undefined;
     }
 
     if (style.highlightFrequency !== 'none' && mergedChunks.length >= 3) {
@@ -1122,6 +1095,7 @@ export function buildContiguousTimelineFromWords(
               ? 'split_pip'
               : 'fullscreen';
           picked.type = 'motion_highlight';
+          picked.transitionIn = 'none';
           picked.runtimeMotion = {
             mode,
             label: phrase,
@@ -1134,11 +1108,6 @@ export function buildContiguousTimelineFromWords(
               picked.id,
               `Animated vector motion illustration & editorial kinetic card highlighting: "${picked.words.map((w) => w.text).join(' ')}"`
             );
-          }
-          if (picked.transitionIn === 'none' && transitionsSeen < 2 && picked.startSec - lastTransitionSec >= 4.5) {
-            picked.transitionIn = 'light_sweep';
-            transitionsSeen++;
-            lastTransitionSec = picked.startSec;
           }
           added++;
         }
@@ -1157,7 +1126,7 @@ export function buildContiguousTimelineFromWords(
 
       packed.push({
         ...chunk,
-        transitionIn: chunk.transitionIn || 'none',
+        transitionIn: 'none',
         sourceEndSec: clampedSrcEnd,
         startSec: newStart,
         endSec: newEnd,
@@ -1522,8 +1491,15 @@ export async function generateCaptionsTimelineFromAudio(
     resolvedStyle = {
       ...resolvedStyle,
       ...chosenPreset.stylePatch,
+      preferredTransition: 'none',
       bgmEnabled: input.style.bgmEnabled ?? true,
-      sfxEnabled: input.style.sfxEnabled ?? true,
+      sfxEnabled: false,
+    };
+  } else {
+    resolvedStyle = {
+      ...resolvedStyle,
+      preferredTransition: 'none',
+      sfxEnabled: false,
     };
   }
 

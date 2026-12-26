@@ -40,6 +40,7 @@ import {
   saveProjectLocal,
 } from './localStore';
 import { detectSilences, extractAudioWav, probeVideo } from './mediaProcessor';
+import { resolveOpenSourceBgmTrack } from './openSourceBgm';
 import { extractCleanBgmAudio } from './realMediaFetcher';
 import {
   RenderJobStatus,
@@ -241,16 +242,51 @@ app.get('/api/media-proxy', async (req, res) => {
     return;
   }
   try {
-    const upstream = await fetch(rawUrl, { signal: AbortSignal.timeout(15000), redirect: 'follow' });
-    if (!upstream.ok) {
+    const reqHeaders: Record<string, string> = { 'User-Agent': 'ZingAIStudio/1.0' };
+    if (typeof req.headers.range === 'string') {
+      reqHeaders.Range = req.headers.range;
+    }
+    const upstream = await fetch(rawUrl, { headers: reqHeaders, signal: AbortSignal.timeout(15000), redirect: 'follow' });
+    if (!upstream.ok && upstream.status !== 206) {
       res.status(upstream.status).end();
       return;
     }
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp4');
+    const cr = upstream.headers.get('content-range');
+    if (cr) res.setHeader('Content-Range', cr);
+    const cl = upstream.headers.get('content-length');
+    if (cl) res.setHeader('Content-Length', cl);
     res.status(upstream.status).send(Buffer.from(await upstream.arrayBuffer()));
   } catch {
     res.status(502).json({ error: 'Media proxy failed' });
+  }
+});
+
+/**
+ * Open-source royalty-free background music resolver (mirrored for both local & serverless builds)
+ */
+app.get('/api/bgm', async (req, res) => {
+  const mood = typeof req.query.mood === 'string' ? req.query.mood.trim() : 'chill lofi';
+  const seed = typeof req.query.seed === 'string' ? req.query.seed.trim() : String(Date.now());
+  try {
+    const track = await resolveOpenSourceBgmTrack(mood, seed, 4_000_000);
+    if (!track) {
+      res.status(404).json({ error: 'No open-source BGM track available right now' });
+      return;
+    }
+    res.json({
+      ok: true,
+      bgmUrl: `/api/media-proxy?url=${encodeURIComponent(track.url)}`,
+      directUrl: track.url,
+      title: track.title,
+      sourceName: track.sourceName,
+      license: track.license,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Open-source BGM lookup failed',
+    });
   }
 });
 

@@ -7,7 +7,6 @@ import { IS_OWNER_LOCAL_MODE } from './appMode';
 import {
   computeSegmentCameraTransform,
   drawCanvasCaptions,
-  drawCanvasTransition,
   interpolateClamp,
 } from './canvasCaptionRenderer';
 import { getLocalVideoBlob } from './localMediaStore';
@@ -342,17 +341,7 @@ async function mixProjectMasterAudio(
         ? await decodeUrlToAudioBuffer(helperCtx, project.customBgmUrl)
         : null;
 
-    const sfxMap = new Map<string, AudioBuffer>();
-    if (project.style.sfxEnabled) {
-      for (const seg of project.segments) {
-        if (seg.customSfxUrl && !sfxMap.has(seg.customSfxUrl)) {
-          const decoded = await decodeUrlToAudioBuffer(helperCtx, seg.customSfxUrl);
-          if (decoded) sfxMap.set(seg.customSfxUrl, decoded);
-        }
-      }
-    }
-
-    if (!sourceAudio && !bgmBuffer && sfxMap.size === 0) {
+    if (!sourceAudio && !bgmBuffer) {
       return null;
     }
 
@@ -394,22 +383,6 @@ async function mixProjectMasterAudio(
       bgmSrc.connect(bgmGain);
       bgmGain.connect(offline.destination);
       bgmSrc.start(0);
-    }
-
-    if (project.style.sfxEnabled && sfxMap.size > 0) {
-      const sfxVol = Math.max(0, Math.min(0.85, project.style.sfxVolume ?? 0.22));
-      for (const seg of project.segments) {
-        if (!seg.customSfxUrl) continue;
-        const sfxBuf = sfxMap.get(seg.customSfxUrl);
-        if (!sfxBuf) continue;
-        const src = offline.createBufferSource();
-        src.buffer = sfxBuf;
-        const gain = offline.createGain();
-        gain.gain.setValueAtTime(sfxVol, Math.max(0, seg.startSec));
-        src.connect(gain);
-        gain.connect(offline.destination);
-        src.start(Math.max(0, seg.startSec));
-      }
     }
 
     return await offline.startRendering();
@@ -788,18 +761,6 @@ function renderCompositeFrame(params: {
       fullscreenMotion: isFullscreenMotion,
       fullscreenBgColor: motion?.bgColor,
       animationOverride: activeSeg.captionAnimation,
-    });
-  }
-
-  // LAYER 3C: Segment Entry Transition
-  if (activeSeg && activeSeg.transitionIn !== 'none') {
-    drawCanvasTransition({
-      ctx,
-      width,
-      height,
-      localFrame,
-      type: activeSeg.transitionIn,
-      accentColor: project.style.primaryAccent || '#5546FF',
     });
   }
 }

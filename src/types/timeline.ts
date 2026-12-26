@@ -273,9 +273,9 @@ export const DEFAULT_STYLE_DNA: StyleDNA = {
   avgShotLengthSec: 2.6,
   zoomIntensity: 1.04,
   highlightFrequency: 'balanced',
-  preferredTransition: 'light_sweep',
+  preferredTransition: 'none',
   bgmEnabled: true,
   bgmVolume: 0.09,
-  sfxEnabled: true,
-  sfxVolume: 0.22,
+  sfxEnabled: false,
+  sfxVolume: 0,
 };

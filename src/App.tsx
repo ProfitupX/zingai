@@ -86,7 +86,6 @@ import {
   ReelProject,
   StyleDNA,
   TimelineSegment,
-  TransitionType,
 } from './types/timeline';
 
 type InspectorTab = 'templates' | 'words' | 'motion';
@@ -144,7 +143,7 @@ function createDemoProject(style: StyleDNA, languageId: string): ReelProject {
         endSec: 2.5,
         sourceStartSec: 0,
         sourceEndSec: 2.5,
-        transitionIn: 'light_sweep',
+        transitionIn: 'none',
         words: [],
         runtimeMotion: {
           mode: 'fullscreen',
@@ -179,7 +178,7 @@ function createDemoProject(style: StyleDNA, languageId: string): ReelProject {
         endSec: 6.0,
         sourceStartSec: 2.5,
         sourceEndSec: 6.0,
-        transitionIn: 'accent_wipe',
+        transitionIn: 'none',
         words: [
           { id: 'dw1', text: '100%', startSec: 2.55, endSec: 2.9, style: 'lime_sticker' },
           { id: 'dw2', text: 'code-based', startSec: 2.9, endSec: 3.3, style: 'bold' },
@@ -263,9 +262,7 @@ export function App() {
     'preview'
   );
   const [isUploadingBgm, setIsUploadingBgm] = useState(false);
-  const [isUploadingSfx, setIsUploadingSfx] = useState(false);
   const bgmInputRef = useRef<HTMLInputElement>(null);
-  const sfxInputRef = useRef<HTMLInputElement>(null);
 
   const playerRef = useRef<PlayerRef>(null);
 
@@ -742,39 +739,6 @@ export function App() {
       setErrorMsg(err instanceof Error ? err.message : 'Song upload failed');
     } finally {
       setIsUploadingBgm(false);
-    }
-  };
-
-  const handleUploadSfxFile = async (file: File, seg: TimelineSegment) => {
-    if (!project) return;
-    setIsUploadingSfx(true);
-    setErrorMsg(null);
-    try {
-      let sfxUrl: string | undefined;
-      if (!IS_OWNER_LOCAL_MODE && !getApiBaseUrl()) {
-        sfxUrl = await normalizeUploadedAudioToBlobUrl(file, 2.5);
-      } else {
-        const formData = new FormData();
-        formData.append('audioFile', file);
-        const res = await fetch(apiUrl('/api/sfx/upload'), { method: 'POST', body: formData });
-        const data = await parseApiJson<{ sfxUrl?: string }>(res, 'SFX upload failed');
-        sfxUrl = data.sfxUrl;
-      }
-      if (!sfxUrl) {
-        throw new Error('SFX upload failed');
-      }
-      updateSegment({ ...seg, customSfxUrl: sfxUrl });
-      commitProjectEdit({
-        ...project,
-        style: { ...project.style, sfxEnabled: true },
-        segments: project.segments.map((s) =>
-          s.id === seg.id ? { ...s, customSfxUrl: sfxUrl } : s
-        ),
-      });
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'SFX upload failed');
-    } finally {
-      setIsUploadingSfx(false);
     }
   };
 
@@ -1584,21 +1548,6 @@ export function App() {
                     <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#121114] cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={project.style.sfxEnabled}
-                        onChange={(e) =>
-                          setProject({
-                            ...project,
-                            style: { ...project.style, sfxEnabled: e.target.checked },
-                          })
-                        }
-                        className="h-3.5 w-3.5 accent-[#6B2CF5]"
-                      />
-                      Real SFX
-                    </label>
-
-                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#121114] cursor-pointer">
-                      <input
-                        type="checkbox"
                         checked={project.style.bgmEnabled}
                         onChange={(e) =>
                           setProject({
@@ -1613,8 +1562,8 @@ export function App() {
                         ? 'Custom Song BGM'
                         : project.customBgmUrl?.includes('ref_bgm')
                           ? 'Reference BGM'
-                          : project.customBgmSpec
-                            ? `${project.customBgmSpec.bpm} BPM BGM`
+                          : project.customBgmUrl
+                            ? 'Open-Source BGM'
                             : 'BGM Audio'}
                     </label>
                   </div>
@@ -1718,7 +1667,7 @@ export function App() {
                 </div>
               ))}
 
-            {/* Tab 3: Motion Graphics, Snappy Entry Transition & Timeline Trim */}
+            {/* Tab 3: Motion Graphics & Timeline Trim */}
             {inspectorTab === 'motion' &&
               (selectedSegment ? (
                 <div className="space-y-4">
@@ -1783,74 +1732,6 @@ export function App() {
                         }
                         className="w-full rounded-xl border border-[#D5C9BC] bg-[#FAF6F0] px-2.5 py-1.5 text-xs text-[#121114]"
                       />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-[#6B645C] mb-1">
-                      Entry Transition (8 Styles)
-                    </label>
-                    <select
-                      value={selectedSegment.transitionIn}
-                      onChange={(e) =>
-                        updateSegment({
-                          ...selectedSegment,
-                          transitionIn: e.target.value as TransitionType,
-                        })
-                      }
-                      className="w-full rounded-xl border border-[#D5C9BC] bg-[#FAF6F0] px-2.5 py-1.5 text-xs text-[#121114]"
-                    >
-                      <option value="none">Snappy Cut</option>
-                      <option value="light_sweep">Light Sweep Flash</option>
-                      <option value="accent_wipe">Accent Wipe</option>
-                      <option value="whip_zoom">Whip Zoom</option>
-                      <option value="slide_up_card">Slide Up Curtain</option>
-                      <option value="zoom_burst">Zoom Burst</option>
-                      <option value="glitch_cut">Glitch Scan</option>
-                      <option value="flash_cut">Flash Cut</option>
-                    </select>
-                  </div>
-
-                  {/* Optional Custom Film SFX Upload / Remove per beat */}
-                  <div className="rounded-xl border border-[#D5C9BC] bg-[#F4F2FF] p-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-bold uppercase text-[#17143A]">
-                      <span>Beat Sound Effect (SFX)</span>
-                      <span className="text-[#5546FF]">
-                        {selectedSegment.customSfxUrl ? 'SFX Active' : 'Silent Cut'}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      <input
-                        ref={sfxInputRef}
-                        type="file"
-                        accept="audio/*,video/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          if (e.target.files?.[0] && selectedSegment) {
-                            handleUploadSfxFile(e.target.files[0], selectedSegment);
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        disabled={isUploadingSfx}
-                        onClick={() => sfxInputRef.current?.click()}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-white px-2.5 py-1 text-[10px] font-extrabold text-[#17143A] hover:bg-[#BFFF0A] cursor-pointer"
-                      >
-                        <Upload className="h-2.5 w-2.5" />
-                        {isUploadingSfx ? 'Uploading...' : 'Upload Film / Custom SFX'}
-                      </button>
-                      {selectedSegment.customSfxUrl && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateSegment({ ...selectedSegment, customSfxUrl: undefined })
-                          }
-                          className="rounded-full border border-[#17143A]/25 bg-white px-2.5 py-1 text-[10px] font-bold text-[#FF5A3C] hover:bg-[#FF5A3C] hover:text-white cursor-pointer"
-                        >
-                          Remove Beat SFX
-                        </button>
-                      )}
                     </div>
                   </div>
 
