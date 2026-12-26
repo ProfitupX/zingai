@@ -1,6 +1,6 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { ReelCompositionProps, buildContiguousMediaRuns } from '../remotion/ReelComposition';
-import { ReelProject, TimelineSegment } from '../types/timeline';
+import { ReelProject, RuntimeMotionCode, TimelineSegment } from '../types/timeline';
 import { apiUrl, parseApiJson } from './apiClient';
 import { IS_OWNER_LOCAL_MODE } from './appMode';
 import {
@@ -29,6 +29,7 @@ interface LoadedBeatAssets {
   primaryImg: HTMLImageElement | null;
   secondaryImg: HTMLImageElement | null;
   brollVideo: { video: HTMLVideoElement; cleanup: () => void } | null;
+  htmlSnapshots: HTMLImageElement[];
 }
 
 function getAudioContextCtor(): typeof AudioContext {
@@ -92,8 +93,174 @@ async function loadBrollVideoAsset(
   }
 }
 
+function escapeXmlAttr(str: string): string {
+  return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+}
+
+function toXmlSafeHtml(html: string): string {
+  if (typeof DOMParser === 'undefined' || typeof XMLSerializer === 'undefined') {
+    return html;
+  }
+  try {
+    const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+    const serializer = new XMLSerializer();
+    let out = '';
+    doc.body.childNodes.forEach((node) => {
+      let s = serializer.serializeToString(node);
+      // Remove redundant xmlns attribute emitted on root HTML nodes inside DOMParser
+      s = s.replace(/\s+xmlns="http:\/\/www\.w3\.org\/1999\/xhtml"/gi, '');
+      out += s;
+    });
+    return out || html;
+  } catch {
+    return html;
+  }
+}
+
+async function inlineLocalImagesInHtml(html: string): Promise<string> {
+  const safeTags = (html || '')
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
+    .replace(/\son\w+\s*=\s*(['"]).*?\1/gi, '')
+    .replace(/javascript:/gi, '');
+
+  const imgRegex = /<img\b([^>]*)>/gi;
+  let result = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = imgRegex.exec(safeTags)) !== null) {
+    result += safeTags.slice(lastIndex, match.index);
+    lastIndex = match.index + match[0].length;
+    const attrs = match[1];
+    const srcMatch = /\bsrc\s*=\s*(['"])([^'"]+)\1/i.exec(attrs);
+    if (!srcMatch) continue;
+    const srcVal = srcMatch[2].trim();
+
+    let resolvedDataUrl = '';
+    if (srcVal.startsWith('data:image/')) {
+      resolvedDataUrl = srcVal;
+    } else if (
+      srcVal.startsWith('/media/') ||
+      srcVal.startsWith('/api/') ||
+      srcVal.startsWith('blob:') ||
+      /^https?:\/\//i.test(srcVal)
+    ) {
+      try {
+        const fetchTarget = srcVal.startsWith('/') ? apiUrl(srcVal) : srcVal;
+        const res = await fetch(fetchTarget);
+        if (res.ok) {
+          const blob = await res.blob();
+          resolvedDataUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () =>
+              resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(blob);
+          });
+        }
+      } catch {
+        resolvedDataUrl = '';
+      }
+    }
+
+    if (resolvedDataUrl) {
+      result += match[0].replace(
+        srcMatch[0],
+        `src="${escapeXmlAttr(resolvedDataUrl)}"`
+      );
+    }
+  }
+
+  result += safeTags.slice(lastIndex);
+  return toXmlSafeHtml(result);
+}
+
+function sanitizeMotionCssForSvg(css: string, scopeClass: string, elapsedMs: number): string {
+  const clean = (css || '')
+    .replace(/@import[^;]*;/gi, '')
+    .replace(/url\((['"]?)https?:\/\/[^)]*\)/gi, 'none')
+    .replace(/<\/style>/gi, '');
+
+  const scoped = clean
+    .replace(/\b:root\b/g, `.${scopeClass}`)
+    .replace(/\bbody\b/g, `.${scopeClass}`)
+    .replace(/\bhtml\b/g, `.${scopeClass}`)
+    .replace(/(^|[},])\s*\*\s*(?=[,{])/g, `$1 .${scopeClass} *`);
+
+  return `
+    .${scopeClass} * {
+      box-sizing: border-box;
+      animation-delay: -${Math.round(elapsedMs)}ms !important;
+      animation-play-state: paused !important;
+    }
+    .${scopeClass} svg g, .${scopeClass} svg path, .${scopeClass} svg circle, .${scopeClass} svg rect, .${scopeClass} svg polygon {
+      transform-box: fill-box;
+    }
+    ${scoped}
+  `;
+}
+
+async function rasterizeMotionSnapshot(
+  motion: RuntimeMotionCode,
+  preparedHtml: string,
+  segId: string,
+  progress: number,
+  elapsedSec: number
+): Promise<HTMLImageElement | null> {
+  const scopeClass = `rm-exp-${segId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const safeCss = sanitizeMotionCssForSvg(motion.css || '', scopeClass, elapsedSec * 1000);
+  const isOverlay = motion.mode === 'overlay';
+  const splitPip = motion.mode === 'split_pip';
+
+  const containerStyle = [
+    'width:1080px',
+    `height:${splitPip ? '1056px' : '1920px'}`,
+    'display:flex',
+    `align-items:${isOverlay ? 'flex-start' : 'center'}`,
+    'justify-content:center',
+    `padding-top:${isOverlay ? '160px' : '0px'}`,
+    `color:${isOverlay ? '#FFFFFF' : '#121114'}`,
+    `background:${isOverlay ? 'transparent' : motion.bgColor || '#17143A'}`,
+    "font-family:'Inter',system-ui,sans-serif",
+    `--p:${progress.toFixed(4)}`,
+    `--t:${elapsedSec.toFixed(4)}`,
+    'overflow:hidden',
+    'position:relative',
+  ].join(';');
+
+  const svgMarkup = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+      <foreignObject x="0" y="0" width="1080" height="1920">
+        <div xmlns="http://www.w3.org/1999/xhtml" style="width:1080px;height:1920px;margin:0;padding:0;background:transparent;overflow:hidden;position:relative;">
+          <style><![CDATA[${safeCss}]]></style>
+          <div class="${scopeClass}" style="${containerStyle}">
+            ${preparedHtml}
+          </div>
+        </div>
+      </foreignObject>
+    </svg>
+  `.trim();
+
+  const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+  return await new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.onload = async () => {
+      try {
+        if (typeof img.decode === 'function') await img.decode();
+      } catch {
+        // Ignore decode warning
+      }
+      resolve(img);
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
 async function preloadBeatVisualAssets(
-  project: ReelProject
+  project: ReelProject,
+  isSmallMobile: boolean
 ): Promise<Map<string, LoadedBeatAssets>> {
   const assetsMap = new Map<string, LoadedBeatAssets>();
   const motionSegs = project.segments.filter(
@@ -110,7 +277,23 @@ async function preloadBeatVisualAssets(
           ? loadBrollVideoAsset(m.videoBrollUrl)
           : Promise.resolve(null),
       ]);
-      assetsMap.set(seg.id, { primaryImg, secondaryImg, brollVideo });
+
+      let htmlSnapshots: HTMLImageElement[] = [];
+      if (m.html && m.html.trim()) {
+        const preparedHtml = await inlineLocalImagesInHtml(m.html);
+        const segDur = Math.max(0.4, seg.endSec - seg.startSec);
+        const sampleCount = isSmallMobile ? 10 : 16;
+        const indices = Array.from({ length: sampleCount }, (_, idx) => idx);
+        const shots = await Promise.all(
+          indices.map((idx) => {
+            const p = idx / Math.max(1, sampleCount - 1);
+            return rasterizeMotionSnapshot(m, preparedHtml, seg.id, p, p * segDur);
+          })
+        );
+        htmlSnapshots = shots.filter((img): img is HTMLImageElement => Boolean(img));
+      }
+
+      assetsMap.set(seg.id, { primaryImg, secondaryImg, brollVideo, htmlSnapshots });
     })
   );
 
@@ -460,6 +643,27 @@ function renderCompositeFrame(params: {
 
   const drawNativeVisualTemplate = () => {
     if (!motion) return;
+    if (beatAssets?.htmlSnapshots && beatAssets.htmlSnapshots.length > 0 && motion.html?.trim()) {
+      const snapIdx = Math.min(
+        beatAssets.htmlSnapshots.length - 1,
+        Math.floor(segProgress * beatAssets.htmlSnapshots.length)
+      );
+      const snap = beatAssets.htmlSnapshots[snapIdx];
+      if (snap) {
+        if (motion.mode !== 'overlay') {
+          ctx.fillStyle = motion.bgColor || project.style.cardBgColor || '#17143A';
+          ctx.fillRect(0, 0, width, height);
+        }
+        const subtleScale = motion.mode === 'overlay' ? 1 : 1 + segProgress * 0.035;
+        ctx.save();
+        ctx.translate(width / 2, height / 2);
+        ctx.scale(subtleScale, subtleScale);
+        ctx.drawImage(snap, -width / 2, -height / 2, width, height);
+        ctx.restore();
+        return;
+      }
+    }
+
     const primaryMedia: CanvasImageSource | null =
       brollSource || beatAssets?.primaryImg || null;
     const pW = brollSource
@@ -795,17 +999,18 @@ export async function exportReelInBrowser(params: {
     await document.fonts.ready.catch(() => {});
   }
 
+  const isSmallMobile =
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
   const [videoBlob, beatAssetsMap] = await Promise.all([
     resolveVideoBlobForExport(project),
-    preloadBeatVisualAssets(project),
+    preloadBeatVisualAssets(project, isSmallMobile),
   ]);
 
   onProgress({ progressPct: 16, stageLabel: 'Mixing voice, music & sound effects...' });
   const mixedAudio = await mixProjectMasterAudio(project, videoBlob);
 
-  const isSmallMobile =
-    typeof navigator !== 'undefined' &&
-    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   const videoCfg = await resolveSupportedVideoConfig(!isSmallMobile);
 
   const targetW = videoCfg?.width ?? 720;

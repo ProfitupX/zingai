@@ -129,7 +129,7 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
           <span className="font-editorial-serif italic font-bold lowercase text-[#FF7BCA]">
             output
           </span>{' '}
-          TEMPLATE LOOK
+          STYLE LOOK
         </h3>
 
         {/* Live Template Canvas Previews matching exact ZingAI Exported Reel Layouts */}

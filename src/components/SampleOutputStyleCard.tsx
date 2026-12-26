@@ -42,7 +42,7 @@ const PREVIEW_SAMPLE_DATA: Record<
     templateId: 'minimal_typographic_cut',
     mode: 'fullscreen',
     headline: 'Pure Focus.',
-    subline: 'Minimal typography + subtle zoom',
+    subline: 'AI kinetic visuals + subtle zoom',
     badge: 'CLEAN TALK',
     words: [
       { id: 'w1', text: 'Your', startSec: 0, endSec: 0.7, style: 'regular' },
@@ -51,34 +51,6 @@ const PREVIEW_SAMPLE_DATA: Record<
     ],
     swatchA: '#1F1B3A',
     swatchB: '#7FE3FF',
-  },
-  sample_3_grid_redbox: {
-    templateId: 'red_marker_statement',
-    mode: 'split_pip',
-    headline: 'KEY POINT',
-    subline: 'Highlight what matters',
-    badge: 'GRID BOX',
-    words: [
-      { id: 'w1', text: 'Make', startSec: 0, endSec: 0.7, style: 'serif_italic' },
-      { id: 'w2', text: 'every', startSec: 0.7, endSec: 1.4, style: 'bold' },
-      { id: 'w3', text: 'cut', startSec: 1.4, endSec: 2.2, style: 'highlight_box' },
-    ],
-    swatchA: '#F3F2EE',
-    swatchB: '#D90429',
-  },
-  sample_4_cinema_broll: {
-    templateId: 'collage_triptych',
-    mode: 'fullscreen',
-    headline: 'Visual Flow',
-    subline: 'Dual photo & collage stack',
-    badge: 'COLLAGE',
-    words: [
-      { id: 'w1', text: 'Every', startSec: 0, endSec: 0.7, style: 'regular' },
-      { id: 'w2', text: 'scene', startSec: 0.7, endSec: 1.4, style: 'highlight_box' },
-      { id: 'w3', text: 'hits', startSec: 1.4, endSec: 2.2, style: 'serif_italic' },
-    ],
-    swatchA: '#0D0D10',
-    swatchB: '#FFD426',
   },
 };
 

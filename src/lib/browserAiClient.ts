@@ -85,7 +85,7 @@ export async function extractReferenceStyleInBrowser(file: File): Promise<StyleD
  * Pure Vercel-compatible analysis flow (2 lightweight AI calls + fast real photo/B-roll lookup):
  * 1. Extract 12kHz WAV + silence windows natively in browser (< 2 MB).
  * 2. Call /api/captions for Verbatim Romanized ASR + Editorial Cuts + Template picks.
- * 3. Call /api/motion to fetch exact real Photos & Stock B-Roll Video Footages (0 Gemini calls).
+ * 3. Call /api/motion to craft bespoke AI motion graphics (HTML/SVG/CSS) + blended real Photos.
  * 4. Synthesize bespoke BGM & SFX WAV blobs directly in browser Web Audio.
  */
 export async function analyzeVideoWithServerlessPipeline(
@@ -177,7 +177,7 @@ export async function analyzeVideoWithServerlessPipeline(
       segments: finalProject.segments.map((seg) => {
         if (
           seg.type === 'motion_highlight' &&
-          !seg.runtimeMotion?.templateId
+          (!seg.runtimeMotion?.html || !seg.runtimeMotion?.css)
         ) {
           const built = buildStyledVectorFallback({
             label:

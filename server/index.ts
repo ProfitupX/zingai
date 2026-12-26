@@ -330,19 +330,25 @@ app.post('/api/motion/regenerate', async (req, res) => {
       return;
     }
 
+    const nextImageQuery =
+      typeof imageQuery === 'string' ? imageQuery.trim() : segment.runtimeMotion?.mediaQuery;
     const segClone: ReelProject['segments'][number] = {
       ...segment,
       type: 'motion_highlight',
       runtimeMotion: {
         mode: segment.runtimeMotion?.mode || 'split_pip',
         label: brief?.trim() || segment.runtimeMotion?.label || 'Motion Highlight',
-        bgColor: segment.runtimeMotion?.bgColor || style?.cardBgColor || '#EFECE6',
-        templateId: segment.runtimeMotion?.templateId,
+        bgColor: segment.runtimeMotion?.bgColor || style?.cardBgColor || '#17143A',
         headline: brief?.trim() || segment.runtimeMotion?.headline || segment.runtimeMotion?.label,
         subline: segment.runtimeMotion?.subline,
         metricValue: segment.runtimeMotion?.metricValue,
         badgeText: segment.runtimeMotion?.badgeText,
-        mediaQuery: imageQuery?.trim() || segment.runtimeMotion?.mediaQuery,
+        mediaQuery: nextImageQuery,
+        imageUrl: typeof imageQuery === 'string' ? undefined : segment.runtimeMotion?.imageUrl,
+        secondaryImageUrl:
+          typeof imageQuery === 'string' ? undefined : segment.runtimeMotion?.secondaryImageUrl,
+        html: '',
+        css: '',
       },
     };
     const fallbackBrief =
