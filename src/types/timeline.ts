@@ -325,7 +325,7 @@ export const DEFAULT_STYLE_DNA: StyleDNA = {
   bgmEnabled: true,
   bgmVolume: 0.1,
   sfxEnabled: true,
-  sfxVolume: 0.28,
+  sfxVolume: 0.42,
   bgmMoodHint: 'modern energetic electronic creator beat',
   sfxMoodHint: 'whoosh transition pop',
   cameraAnglesProfile: ['punch_center', 'pull_wide', 'pan_left_drift', 'pan_right_drift'],

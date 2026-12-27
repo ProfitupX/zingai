@@ -203,7 +203,7 @@ export async function analyzeVideoWithServerlessPipeline(
           (s.runtimeTransition && s.runtimeTransition.kind !== 'none') ||
           s.transitionIn !== 'none'
       )
-      .slice(0, 4);
+      .slice(0, 6);
 
     await Promise.all(
       targetSegs.map(async (seg, idx) => {

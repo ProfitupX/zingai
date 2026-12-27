@@ -273,7 +273,30 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
           );
         })}
 
-      {/* LAYER 3 (zIndex 25): Foreground Overlay Motion, Captions, Runtime Transitions/FX & Open-Source SFX */}
+      {/* LAYER 3 (zIndex 25): Foreground Overlay Motion, Captions, Runtime Transitions & Open-Source SFX */}
+      {(() => {
+        const fx = project.style.runtimeEffectRecipe;
+        const vig = Math.max(0, Math.min(0.45, fx?.vignetteStrength ?? 0.18));
+        if (vig <= 0.02 && !fx?.edgeGlowColor) return null;
+        return (
+          <AbsoluteFill
+            style={{
+              zIndex: 22,
+              pointerEvents: 'none',
+              background:
+                vig > 0.02
+                  ? `radial-gradient(circle at 50% 48%, rgba(0,0,0,0) 42%, rgba(6,6,12,${vig.toFixed(
+                      3
+                    )}) 100%)`
+                  : undefined,
+              boxShadow: fx?.edgeGlowColor
+                ? `inset 0 0 90px ${fx.edgeGlowColor}38`
+                : undefined,
+            }}
+          />
+        );
+      })()}
+
       {project.segments.map((segment) => {
         const from = Math.max(0, Math.round(segment.startSec * fps));
         const durationInFrames = Math.max(
@@ -288,6 +311,11 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
           segment.type === 'motion_highlight' && motion?.mode === 'split_pip';
         const isOverlayMotion = Boolean(
           segment.type === 'motion_highlight' && motion && motion.mode === 'overlay'
+        );
+        const transitionKind = segment.runtimeTransition?.kind || segment.transitionIn || 'none';
+        const transitionFrames = Math.max(
+          4,
+          Math.min(8, Math.round(segment.runtimeTransition?.durationFrames ?? 6))
         );
 
         return (
@@ -320,16 +348,22 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
                 />
               )}
 
-              <RuntimeEffectOverlay
-                transition={segment.runtimeTransition}
-                fallbackType={segment.transitionIn}
-                effect={segment.runtimeEffect || project.style.runtimeEffectRecipe}
-                primaryAccent={project.style.primaryAccent}
-                secondaryAccent={project.style.secondaryAccent}
-              />
+              {transitionKind !== 'none' && (
+                <Sequence durationInFrames={Math.min(durationInFrames, transitionFrames + 1)}>
+                  <RuntimeEffectOverlay
+                    transition={segment.runtimeTransition}
+                    fallbackType={segment.transitionIn}
+                    primaryAccent={project.style.primaryAccent}
+                    secondaryAccent={project.style.secondaryAccent}
+                  />
+                </Sequence>
+              )}
 
               {project.style.sfxEnabled && sfxUrl && (
-                <Audio src={sfxUrl} volume={project.style.sfxVolume} />
+                <Audio
+                  src={sfxUrl}
+                  volume={Math.min(0.85, Math.max(0.32, project.style.sfxVolume ?? 0.42))}
+                />
               )}
             </AbsoluteFill>
           </Sequence>

@@ -61,9 +61,9 @@ export function buildStyledVectorFallback(params: {
   if (photoDataUrl || videoBrollUrl) {
     vectors = [
       {
-        kind: 'spark_star',
+        kind: 'orbit_ring',
         slot: 'top_right_accent',
-        fillColor: neon,
+        fillColor: accent,
         strokeColor: neon,
         anim: 'spin_slow',
         delayMs: 120,
@@ -131,11 +131,12 @@ export function buildStyledVectorFallback(params: {
         delayMs: 80,
       },
       {
-        kind: 'spark_star',
+        kind: 'arrow_pointer',
         slot: 'top_right_accent',
+        pathD: 'M18 74 L48 44 L64 56 L86 22 M70 22 L86 22 L86 38',
         strokeColor: neon,
-        anim: 'pulse_scale',
-        delayMs: 220,
+        anim: 'draw_stroke',
+        delayMs: 180,
       },
     ];
   }

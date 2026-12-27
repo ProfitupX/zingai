@@ -175,7 +175,7 @@ function computeCanvasWordMotion(
     };
   }
 
-  if (localFrame < -1) {
+  if (localFrame < -2) {
     return {
       visible: false,
       opacity: 0,
@@ -188,23 +188,23 @@ function computeCanvasWordMotion(
     };
   }
 
-  const f = Math.max(0, localFrame);
+  const f = Math.max(0, localFrame + 1);
   const spr = computeSpring(
     f,
     fps,
     anim === 'bounce_drop'
-      ? { damping: 9, stiffness: 210, mass: 0.7 }
-      : { damping: 14, stiffness: 240, mass: 0.55 }
+      ? { damping: 11, stiffness: 280, mass: 0.5 }
+      : { damping: 16, stiffness: 330, mass: 0.42 }
   );
 
   switch (anim) {
     case 'slide_up':
       return {
         visible: true,
-        opacity: interpolateClamp(spr, [0, 0.35], [0, 1]),
+        opacity: interpolateClamp(spr, [0, 0.25], [0.65, 1]),
         scale: 1,
         translateX: 0,
-        translateY: 28 * (1 - spr),
+        translateY: 18 * (1 - spr),
         rotateRad: 0,
         blurPx: 0,
         wipeRightRatio: 0,
@@ -212,10 +212,10 @@ function computeCanvasWordMotion(
     case 'bounce_drop':
       return {
         visible: true,
-        opacity: interpolateClamp(spr, [0, 0.25], [0, 1]),
-        scale: 0.9 + 0.1 * spr,
+        opacity: interpolateClamp(spr, [0, 0.2], [0.65, 1]),
+        scale: 0.92 + 0.08 * spr,
         translateX: 0,
-        translateY: -42 * (1 - spr),
+        translateY: -28 * (1 - spr),
         rotateRad: 0,
         blurPx: 0,
         wipeRightRatio: 0,
@@ -223,18 +223,18 @@ function computeCanvasWordMotion(
     case 'blur_reveal':
       return {
         visible: true,
-        opacity: interpolateClamp(f, [0, 6], [0, 1]),
-        scale: 0.94 + 0.06 * spr,
+        opacity: interpolateClamp(f, [0, 2], [0.65, 1]),
+        scale: 0.95 + 0.05 * spr,
         translateX: 0,
         translateY: 0,
         rotateRad: 0,
-        blurPx: interpolateClamp(f, [0, 8], [12, 0]),
+        blurPx: interpolateClamp(f, [0, 3], [6, 0]),
         wipeRightRatio: 0,
       };
     case 'type_snap':
       return {
         visible: f >= 0,
-        opacity: f >= 1 ? 1 : 0.4,
+        opacity: 1,
         scale: 1,
         translateX: 0,
         translateY: 0,
@@ -245,8 +245,8 @@ function computeCanvasWordMotion(
     case 'wave_float':
       return {
         visible: true,
-        opacity: interpolateClamp(spr, [0, 0.3], [0, 1]),
-        scale: 0.85 + 0.15 * spr,
+        opacity: interpolateClamp(spr, [0, 0.25], [0.65, 1]),
+        scale: 0.88 + 0.12 * spr,
         translateX: 0,
         translateY: Math.sin(f * 0.24) * 5,
         rotateRad: 0,
@@ -256,11 +256,11 @@ function computeCanvasWordMotion(
     case 'rotate_tilt':
       return {
         visible: true,
-        opacity: interpolateClamp(spr, [0, 0.35], [0, 1]),
-        scale: 0.84 + 0.16 * spr,
+        opacity: interpolateClamp(spr, [0, 0.25], [0.65, 1]),
+        scale: 0.88 + 0.12 * spr,
         translateX: 0,
         translateY: 0,
-        rotateRad: ((-6 * (1 - spr)) * Math.PI) / 180,
+        rotateRad: ((-5 * (1 - spr)) * Math.PI) / 180,
         blurPx: 0,
         wipeRightRatio: 0,
       };
@@ -273,13 +273,13 @@ function computeCanvasWordMotion(
         translateY: 0,
         rotateRad: 0,
         blurPx: 0,
-        wipeRightRatio: interpolateClamp(f, [0, 8], [1, 0]),
+        wipeRightRatio: interpolateClamp(f, [0, 4], [1, 0]),
       };
     case 'slam_zoom':
       return {
         visible: true,
-        opacity: interpolateClamp(f, [0, 3], [0, 1]),
-        scale: 1.55 - 0.55 * spr,
+        opacity: interpolateClamp(f, [0, 2], [0.7, 1]),
+        scale: 1.35 - 0.35 * spr,
         translateX: 0,
         translateY: 0,
         rotateRad: 0,
@@ -290,8 +290,8 @@ function computeCanvasWordMotion(
     default:
       return {
         visible: true,
-        opacity: interpolateClamp(spr, [0, 0.35], [0, 1]),
-        scale: 0.82 + 0.18 * spr,
+        opacity: interpolateClamp(spr, [0, 0.25], [0.68, 1]),
+        scale: 0.86 + 0.14 * spr,
         translateX: 0,
         translateY: 0,
         rotateRad: 0,
@@ -479,7 +479,7 @@ export function drawCanvasCaptions(params: {
   if (!words.length) return;
   const phrases = groupIntoPhrases(words, style.wordsPerBeat ?? 3);
   const activePhrase =
-    phrases.find((p) => currentSec >= p.startSec - 0.03 && currentSec <= p.endSec) ||
+    phrases.find((p) => currentSec >= p.startSec - 0.065 && currentSec <= p.endSec) ||
     phrases.find((p, idx) => {
       const next = phrases[idx + 1];
       return (
@@ -584,7 +584,8 @@ export function drawCanvasCaptions(params: {
         Math.round((word.startSec - seqAlignedStartSec) * fps)
       );
       const localFrame = frameInSeg - wordStartFrame;
-      const isActiveNow = currentSec >= word.startSec && currentSec <= word.endSec + 0.06;
+      const isActiveNow =
+        currentSec >= word.startSec - 0.04 && currentSec <= word.endSec + 0.05;
       const motion = computeCanvasWordMotion(animStyle, localFrame, isActiveNow, fps);
 
       if (motion.visible) {

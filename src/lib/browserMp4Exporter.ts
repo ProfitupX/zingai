@@ -399,7 +399,7 @@ async function mixProjectMasterAudio(
     }
 
     if (project.style.sfxEnabled && sfxMap.size > 0) {
-      const sfxVol = Math.max(0, Math.min(0.85, project.style.sfxVolume ?? 0.25));
+      const sfxVol = Math.max(0.28, Math.min(0.85, project.style.sfxVolume ?? 0.42));
       for (const seg of project.segments) {
         if (!seg.customSfxUrl) continue;
         const sfxBuf = sfxMap.get(seg.customSfxUrl);

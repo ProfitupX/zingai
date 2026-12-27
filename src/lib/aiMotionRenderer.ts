@@ -283,7 +283,7 @@ function drawVectorLayer(
         ? layer.pathD.trim()
         : layer.kind === 'arrow_pointer'
           ? 'M18 76 Q46 28 84 26 M68 14 L86 26 L70 42'
-          : 'M50 12 L61 36 L88 40 L68 58 L73 85 L50 72 L27 85 L32 58 L12 40 L39 36 Z';
+          : 'M18 72 L44 46 L58 58 L84 24 M68 24 L84 24 L84 40';
     if (typeof Path2D !== 'undefined') {
       try {
         ctx.save();
@@ -315,22 +315,9 @@ function drawVectorLayer(
       }
     }
   } else if (layer.kind === 'spark_star') {
-    const r = Math.min(lw, lh) * 0.45;
-    ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const ang = (i * Math.PI) / 4;
-      const rad = i % 2 === 0 ? r : r * 0.36;
-      const px = Math.cos(ang) * rad;
-      const py = Math.sin(ang) * rad;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fillStyle = stroke;
-    ctx.fill();
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = sw * 0.7;
-    ctx.stroke();
+    // Legacy star motif intentionally suppressed so stray star icons never clutter scenes.
+    ctx.restore();
+    return;
   } else if (layer.kind === 'orbit_ring') {
     const rx = lw * 0.46;
     const ry = lh * 0.46;
@@ -523,7 +510,7 @@ export function drawAiMotionSceneToCanvas(params: {
     vectors: primaryMedia
       ? [
           {
-            kind: 'spark_star',
+            kind: 'orbit_ring',
             xPct: 0.84,
             yPct: 0.24,
             wPct: 0.11,

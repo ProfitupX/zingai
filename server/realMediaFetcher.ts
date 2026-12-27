@@ -154,22 +154,28 @@ export async function fetchPixabayMotionImageAsset(params: {
   query: string;
   imageType?: PixabayImageType;
   seed?: string;
+  excludeUrls?: Set<string>;
 }): Promise<{ url: string; query: string } | null> {
   const parsed = parseTypedMediaQuery(params.query, params.imageType || 'all');
   if (!parsed.query) return null;
 
-  const key = hashKey('px', `${parsed.imageType}:${parsed.query}`);
+  const resolved = await resolvePixabayVisualAsset(
+    parsed.query,
+    parsed.imageType,
+    params.seed || `${parsed.query}_${Date.now()}`,
+    params.excludeUrls
+  );
+  if (!resolved) return null;
+
+  const key = hashKey('px', `${resolved.imageType}:${resolved.url}`);
   const cachedPng = path.join(MOTION_IMG_CACHE_DIR, `${key}.png`);
   const cachedJpg = path.join(MOTION_IMG_CACHE_DIR, `${key}.jpg`);
   if (fs.existsSync(cachedPng) && fs.statSync(cachedPng).size > 2000) {
-    return { url: `/media/media_cache/motion_imgs/${key}.png`, query: parsed.query };
+    return { url: `/media/media_cache/motion_imgs/${key}.png`, query: resolved.query };
   }
   if (fs.existsSync(cachedJpg) && fs.statSync(cachedJpg).size > 3000) {
-    return { url: `/media/media_cache/motion_imgs/${key}.jpg`, query: parsed.query };
+    return { url: `/media/media_cache/motion_imgs/${key}.jpg`, query: resolved.query };
   }
-
-  const resolved = await resolvePixabayVisualAsset(parsed.query, parsed.imageType, params.seed || key);
-  if (!resolved) return null;
 
   const isPng = resolved.mimeType === 'image/png';
   const targetPath = isPng ? cachedPng : cachedJpg;
@@ -191,22 +197,29 @@ export async function fetchPixabayMotionImageAsset(params: {
  */
 export async function fetchOpenSourceBrollVideoAsset(
   query: string,
-  variationSeed = ''
+  variationSeed = '',
+  excludeUrls?: Set<string>
 ): Promise<FetchedVideoAsset | null> {
   const cleanQ = query.trim().replace(/\s+/g, ' ');
   if (!cleanQ) return null;
 
-  const key = hashKey('pxvid', `${cleanQ}:${variationSeed}`);
+  const liveHit = await resolvePixabayVideoAsset(
+    cleanQ,
+    variationSeed,
+    15 * 1024 * 1024,
+    excludeUrls
+  );
+  const targetSeed = liveHit ? liveHit.url : `${cleanQ}:${variationSeed}`;
+  const key = hashKey('pxvid', targetSeed);
   const cachedMp4 = path.join(VIDEO_CACHE_DIR, `${key}.mp4`);
   if (fs.existsSync(cachedMp4) && fs.statSync(cachedMp4).size > 40000) {
     return {
       url: `/media/media_cache/videos/${key}.mp4`,
       query: cleanQ,
-      sourceName: 'Cached Pixabay / CC Video',
+      sourceName: liveHit?.sourceName || 'Cached Pixabay / CC Video',
     };
   }
 
-  const liveHit = await resolvePixabayVideoAsset(cleanQ, variationSeed, 15 * 1024 * 1024);
   const pool = liveHit
     ? [
         { url: liveHit.url, sourceName: liveHit.sourceName },

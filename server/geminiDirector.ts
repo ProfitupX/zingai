@@ -55,6 +55,7 @@ export async function generateRuntimeMotionScenes(
   imageQueries: Map<string, string> = new Map(),
   videoQueries: Map<string, string> = new Map()
 ): Promise<void> {
+  const usedUrls = new Set<string>();
   return generateRuntimeMotionScenesCore(
     apiKey,
     segments,
@@ -65,9 +66,11 @@ export async function generateRuntimeMotionScenes(
     async (prompt, _mode, _spokenContext, segId) =>
       fetchPixabayMotionImageAsset({
         query: prompt,
-        seed: segId,
+        seed: `${segId}_${Date.now() % 10000}`,
+        excludeUrls: usedUrls,
       }),
-    async (videoQuery, seed) => fetchOpenSourceBrollVideoAsset(videoQuery, seed)
+    async (videoQuery, seed) =>
+      fetchOpenSourceBrollVideoAsset(videoQuery, `${seed}_${Date.now() % 10000}`, usedUrls)
   );
 }
 

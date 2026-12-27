@@ -98,72 +98,72 @@ function computeWordMotion(
     };
   }
 
-  if (localFrame < -1) {
+  if (localFrame < -2) {
     return { visible: false, opacity: 0, transform: 'none' };
   }
 
-  const f = Math.max(0, localFrame);
+  const f = Math.max(0, localFrame + 1);
   const spr = spring({
     frame: f,
     fps,
     config:
       anim === 'bounce_drop'
-        ? { damping: 9, stiffness: 210, mass: 0.7 }
-        : { damping: 14, stiffness: 240, mass: 0.55 },
+        ? { damping: 11, stiffness: 280, mass: 0.5 }
+        : { damping: 16, stiffness: 330, mass: 0.42 },
   });
 
   switch (anim) {
     case 'slide_up':
       return {
         visible: true,
-        opacity: interpolate(spr, [0, 0.35], [0, 1], { extrapolateRight: 'clamp' }),
-        transform: `translateY(${interpolate(spr, [0, 1], [28, 0])}px)`,
+        opacity: interpolate(spr, [0, 0.25], [0.65, 1], { extrapolateRight: 'clamp' }),
+        transform: `translateY(${interpolate(spr, [0, 1], [18, 0])}px)`,
       };
     case 'bounce_drop':
       return {
         visible: true,
-        opacity: interpolate(spr, [0, 0.25], [0, 1], { extrapolateRight: 'clamp' }),
-        transform: `translateY(${interpolate(spr, [0, 1], [-42, 0])}px) scale(${interpolate(
+        opacity: interpolate(spr, [0, 0.2], [0.65, 1], { extrapolateRight: 'clamp' }),
+        transform: `translateY(${interpolate(spr, [0, 1], [-28, 0])}px) scale(${interpolate(
           spr,
           [0, 1],
-          [0.9, 1]
+          [0.92, 1]
         )})`,
       };
     case 'blur_reveal': {
-      const blurPx = interpolate(f, [0, 8], [12, 0], { extrapolateRight: 'clamp' });
+      const blurPx = interpolate(f, [0, 3], [6, 0], { extrapolateRight: 'clamp' });
       return {
         visible: true,
-        opacity: interpolate(f, [0, 6], [0, 1], { extrapolateRight: 'clamp' }),
-        transform: `scale(${interpolate(spr, [0, 1], [0.94, 1])})`,
+        opacity: interpolate(f, [0, 2], [0.65, 1], { extrapolateRight: 'clamp' }),
+        transform: `scale(${interpolate(spr, [0, 1], [0.95, 1])})`,
         filter: blurPx > 0.2 ? `blur(${blurPx.toFixed(1)}px)` : undefined,
       };
     }
     case 'type_snap':
       return {
         visible: f >= 0,
-        opacity: f >= 1 ? 1 : 0.4,
+        opacity: 1,
         transform: 'none',
       };
     case 'wave_float': {
       const bob = Math.sin(f * 0.24) * 5;
       return {
         visible: true,
-        opacity: interpolate(spr, [0, 0.3], [0, 1], { extrapolateRight: 'clamp' }),
-        transform: `scale(${interpolate(spr, [0, 1], [0.85, 1])}) translateY(${bob.toFixed(1)}px)`,
+        opacity: interpolate(spr, [0, 0.25], [0.65, 1], { extrapolateRight: 'clamp' }),
+        transform: `scale(${interpolate(spr, [0, 1], [0.88, 1])}) translateY(${bob.toFixed(1)}px)`,
       };
     }
     case 'rotate_tilt':
       return {
         visible: true,
-        opacity: interpolate(spr, [0, 0.35], [0, 1], { extrapolateRight: 'clamp' }),
-        transform: `scale(${interpolate(spr, [0, 1], [0.84, 1])}) rotate(${interpolate(
+        opacity: interpolate(spr, [0, 0.25], [0.65, 1], { extrapolateRight: 'clamp' }),
+        transform: `scale(${interpolate(spr, [0, 1], [0.88, 1])}) rotate(${interpolate(
           spr,
           [0, 1],
-          [-6, 0]
+          [-5, 0]
         )}deg)`,
       };
     case 'wipe_left': {
-      const right = interpolate(f, [0, 8], [100, 0], { extrapolateRight: 'clamp' });
+      const right = interpolate(f, [0, 4], [100, 0], { extrapolateRight: 'clamp' });
       return {
         visible: true,
         opacity: 1,
@@ -174,15 +174,15 @@ function computeWordMotion(
     case 'slam_zoom':
       return {
         visible: true,
-        opacity: interpolate(f, [0, 3], [0, 1], { extrapolateRight: 'clamp' }),
-        transform: `scale(${interpolate(spr, [0, 1], [1.55, 1])})`,
+        opacity: interpolate(f, [0, 2], [0.7, 1], { extrapolateRight: 'clamp' }),
+        transform: `scale(${interpolate(spr, [0, 1], [1.35, 1])})`,
       };
     case 'spring_pop':
     default:
       return {
         visible: true,
-        opacity: interpolate(spr, [0, 0.35], [0, 1], { extrapolateRight: 'clamp' }),
-        transform: `scale(${interpolate(spr, [0, 1], [0.82, 1])})`,
+        opacity: interpolate(spr, [0, 0.25], [0.68, 1], { extrapolateRight: 'clamp' }),
+        transform: `scale(${interpolate(spr, [0, 1], [0.86, 1])})`,
       };
   }
 }
@@ -208,7 +208,7 @@ export const KineticCaptionLayer: React.FC<KineticCaptionLayerProps> = ({
   );
 
   const activePhrase =
-    phrases.find((p) => currentSec >= p.startSec - 0.03 && currentSec <= p.endSec) ||
+    phrases.find((p) => currentSec >= p.startSec - 0.065 && currentSec <= p.endSec) ||
     phrases.find((p, idx) => {
       const next = phrases[idx + 1];
       return next && currentSec > p.endSec && currentSec < next.startSec && next.startSec - p.endSec <= 1.2;
@@ -288,7 +288,8 @@ export const KineticCaptionLayer: React.FC<KineticCaptionLayerProps> = ({
           Math.round((word.startSec - seqAlignedStartSec) * fps)
         );
         const localFrame = frame - wordStartFrame;
-        const isActiveNow = currentSec >= word.startSec && currentSec <= word.endSec + 0.06;
+        const isActiveNow =
+          currentSec >= word.startSec - 0.04 && currentSec <= word.endSec + 0.05;
 
         const motion = computeWordMotion(animStyle, localFrame, isActiveNow, fps);
         if (!motion.visible) return null;

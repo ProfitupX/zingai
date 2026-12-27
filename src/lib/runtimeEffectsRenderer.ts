@@ -139,12 +139,12 @@ export function drawRuntimeTransitionEffect(params: {
   const kind = transition?.kind || fallbackType;
   if (!kind || kind === 'none') return;
 
-  const dur = Math.max(4, Math.min(16, Math.round(transition?.durationFrames ?? 8)));
+  const dur = Math.max(4, Math.min(8, Math.round(transition?.durationFrames ?? 6)));
   if (localFrame < 0 || localFrame > dur) return;
 
   const t = Math.max(0, Math.min(1, localFrame / dur));
   const eased = 1 - Math.pow(1 - t, 3);
-  const intensity = Math.max(0.2, Math.min(1, transition?.intensity ?? 0.65));
+  const intensity = Math.max(0.2, Math.min(0.75, transition?.intensity ?? 0.5));
   const c1 = transition?.primaryColor || primaryAccent;
   const c2 = transition?.secondaryColor || secondaryAccent;
   const dir = transition?.direction || 'right';
@@ -154,16 +154,16 @@ export function drawRuntimeTransitionEffect(params: {
   switch (kind) {
     case 'whip_pan_blur': {
       const sign = dir === 'left' ? -1 : 1;
-      const offset = (1 - eased) * width * 0.65 * sign;
-      const alpha = (1 - eased) * 0.55 * intensity;
+      const offset = (1 - eased) * width * 0.55 * sign;
+      const alpha = (1 - eased) * 0.42 * intensity;
       ctx.globalAlpha = alpha;
-      const streaks = 7;
+      const streaks = 3;
       for (let i = 0; i < streaks; i++) {
         const y = (height / streaks) * i;
-        const h = height / streaks + 18;
-        const grad = ctx.createLinearGradient(offset - width * 0.4, y, offset + width * 1.2, y);
+        const h = height / streaks + 12;
+        const grad = ctx.createLinearGradient(offset - width * 0.35, y, offset + width * 1.15, y);
         grad.addColorStop(0, 'transparent');
-        grad.addColorStop(0.35, i % 2 === 0 ? c1 : 'rgba(255,255,255,0.75)');
+        grad.addColorStop(0.42, i % 2 === 0 ? c1 : 'rgba(255,255,255,0.65)');
         grad.addColorStop(0.65, c2);
         grad.addColorStop(1, 'transparent');
         ctx.fillStyle = grad;

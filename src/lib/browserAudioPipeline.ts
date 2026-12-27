@@ -524,8 +524,39 @@ export function hydrateProjectBrowserAudio(project: ReelProject): ReelProject {
       ? composeCustomBgmBlobUrl(project.customBgmSpec)
       : project.customBgmUrl;
 
+  const sfxEnabled = project.style.sfxEnabled !== false;
+  const segments = project.segments.map((seg, idx) => {
+    const hasTransition =
+      (seg.runtimeTransition && seg.runtimeTransition.kind !== 'none') ||
+      seg.transitionIn !== 'none';
+    const wantsSfx = sfxEnabled && (seg.type === 'motion_highlight' || hasTransition);
+    const hasValidSfx = Boolean(
+      seg.customSfxUrl &&
+        (seg.customSfxUrl.startsWith('blob:') ||
+          seg.customSfxUrl.startsWith('/media/') ||
+          seg.customSfxUrl.startsWith('/api/') ||
+          seg.customSfxUrl.startsWith('http'))
+    );
+    if (!wantsSfx || hasValidSfx) return seg;
+
+    const synthSpec: CustomSfxSpec = seg.customSfxSpec || {
+      kind: hasTransition ? 'noise_sweep' : idx % 2 === 0 ? 'tone_pop' : 'chime_chord',
+      startFreqHz: hasTransition ? 620 : 520,
+      endFreqHz: hasTransition ? 160 : 880,
+      durationMs: hasTransition ? 260 : 190,
+      resonance: 0.48,
+      subImpact: seg.type === 'motion_highlight',
+    };
+    return {
+      ...seg,
+      customSfxSpec: synthSpec,
+      customSfxUrl: synthesizeCustomSfxBlobUrl(synthSpec),
+    };
+  });
+
   return {
     ...project,
     customBgmUrl,
+    segments,
   };
 }

@@ -288,7 +288,6 @@ const STAGE2_MOTION_SCHEMA = {
                     'chart_bars',
                     'trend_line',
                     'progress_ring',
-                    'spark_star',
                     'orbit_ring',
                     'arrow_pointer',
                     'checklist_pills',
@@ -370,13 +369,13 @@ ${modeInstructions}
 
 ${windowList}
 
-STRICT SYNC, NOISE-FILTER & COMPLETENESS RULES:
+STRICT SYNC, NOISE-FILTER & ANTI-LAG TIMING RULES:
 1. ENGLISH/LATIN LETTERS ONLY (CRITICAL!): Every single word MUST be written strictly in ASCII English/Latin letters (A-Z, a-z, 0-9, punctuation) — NEVER output native Tamil, Hindi, Malayalam, Arabic, or other non-Latin Unicode characters.
 2. TRANSCRIBE FILLERS ACCURATELY SO WE CAN CUT THEM: If the speaker hesitates or says filler sounds ("uh", "uhh", "um", "umm", "ah", "ahh", "hmm", "erm", "haan"), transcribe them as separate filler words with exact timestamps.
-3. Capture 100% of spoken words in exact chronological order from Window 1 to the final Window — DO NOT skip real spoken words!
+3. Capture 100% of spoken words in exact chronological order from Window 1 to the final Window — DO NOT skip fast spoken words!
 4. Output EXACTLY ONE word per item in "words" (NEVER combine 2+ words in one text item).
-5. Anchor every word's startSec and endSec strictly inside the matching physical Voice Activity Window above so captions match voice within +-150ms.
-6. Keep word durations realistic (~0.14s to 0.55s depending on word length); NEVER pile multiple words onto identical timestamps or into long silence gaps.`;
+5. ANTI-LAG FAST SPEECH ANCHORING: Trigger each word's startSec at the VERY FIRST syllable/consonant onset (NEVER late or padded!). When speaking rapidly (4-8 words/sec), assign crisp 0.09s-0.19s durations tightly aligned inside the exact Voice Activity Window.
+6. NEVER pile multiple words onto identical timestamps or into long silence gaps.`;
 }
 
 function normalizeVerbatimWords(
@@ -395,7 +394,7 @@ function normalizeVerbatimWords(
     let ws = Number(item.startSec);
     let we = Number(item.endSec);
     if (!Number.isFinite(ws)) ws = flat.length > 0 ? flat[flat.length - 1].endSec : 0;
-    if (!Number.isFinite(we)) we = ws + 0.24;
+    if (!Number.isFinite(we)) we = ws + 0.2;
 
     ws = Math.max(0, Math.min(durationSec - 0.06, ws));
     we = Math.max(ws + 0.06, Math.min(durationSec, we));
@@ -421,15 +420,32 @@ function normalizeVerbatimWords(
     }
   }
 
-  for (let i = 0; i < flat.length; i++) {
-    const prevEnd = i > 0 ? flat[i - 1].endSec : 0;
-    if (flat[i].startSec < prevEnd) {
-      const origDur = Math.max(0.07, flat[i].endSec - flat[i].startSec);
-      flat[i].startSec = Math.min(durationSec - 0.06, prevEnd);
-      flat[i].endSec = Math.min(durationSec, flat[i].startSec + origDur);
+  // Zero-drift overlap resolution: pull previous word's end slightly back instead of pushing
+  // subsequent fast-spoken words cumulatively forward into latency!
+  for (let i = 1; i < flat.length; i++) {
+    const prev = flat[i - 1];
+    const curr = flat[i];
+    if (curr.startSec < prev.endSec) {
+      const midpoint = (prev.startSec + curr.endSec) / 2;
+      const split = Math.max(
+        prev.startSec + 0.055,
+        Math.min(prev.endSec, Math.max(curr.startSec, Math.min(curr.endSec - 0.06, midpoint)))
+      );
+      prev.endSec = +split.toFixed(3);
+      curr.startSec = +Math.max(prev.endSec, curr.startSec).toFixed(3);
+      curr.endSec = +Math.max(curr.startSec + 0.06, curr.endSec).toFixed(3);
     }
-    flat[i].startSec = +flat[i].startSec.toFixed(3);
-    flat[i].endSec = +Math.max(flat[i].startSec + 0.06, flat[i].endSec).toFixed(3);
+  }
+
+  for (let i = 0; i < flat.length; i++) {
+    // Subtle 40ms visual perceptual lead bounded by previous word end so words feel locked on beat
+    const minBound = i > 0 ? flat[i - 1].endSec : 0;
+    const ledStart = Math.max(minBound, flat[i].startSec - 0.04);
+    flat[i].startSec = +Math.min(durationSec - 0.06, ledStart).toFixed(3);
+    flat[i].endSec = +Math.min(
+      durationSec,
+      Math.max(flat[i].startSec + 0.06, flat[i].endSec - 0.02)
+    ).toFixed(3);
   }
 
   if (speechWindows.length > 0 && flat.length >= 4) {
@@ -494,19 +510,19 @@ function buildStage1DirectorPrompt(
       : `100% REAL AI RUNTIME EDITING MATCHING REFERENCE VISUAL MIX ("${visualMix}") — ZERO TEMPLATES:
 - Pick **${style.highlightFrequency === 'high' ? '4 to 6' : '3 to 5'}** high-impact beats (1.5s to 2.5s each) for type="motion_highlight".
 - Framing follows Reference layout ("${style.layoutMode}"): ${style.layoutMode === 'fullscreen_aroll' ? 'prefer "overlay" or full-bleed "fullscreen" cutaways' : 'prefer "split_pip" keeping speaker framed cleanly below, plus 1-2 dramatic "fullscreen" cutaways'}.
-- Per "motion_highlight" beat, pick the most fitting "assetType":
-  * "pixabay_photo" + clean 2-3 keyword nouns in "imageQuery" for crisp real-world Pixabay photography (e.g. "modern coffee desk", "smartphone laptop", "city skyline sunset").
-  * "pixabay_illustration" + 2-3 clean concept keywords in "imageQuery" for stylized digital artwork/illustrations (e.g. "startup rocket launch", "brain ideas lightbulb", "financial growth chart").
-  * "pixabay_vector" + 2-3 clean minimal icon/graphic keywords in "imageQuery" for transparent vector graphics & icons (e.g. "money gold coin", "check target arrow", "analytics icon").
-  * "pixabay_video" + 2-3 clean motion nouns in "videoQuery" (1-2 beats) when moving Pixabay video B-roll fits best (e.g. "ocean waves", "city night traffic", "typing laptop", "neon abstract loop").
+- Per "motion_highlight" beat, pick the most fitting "assetType" with STRICT PER-BEAT VISUAL DIVERSITY (NEVER reuse the same query/concept twice in one video — e.g., if speech mentions "gold", beat 1 = "pixabay_illustration" "3d shiny gold bars wealth", beat 2 = "pixabay_vector" "finance coin profit arrow", beat 3 = "pixabay_photo" "gold jewelry craft", beat 4 = "pixabay_video" "golden shimmer lights"):
+  * "pixabay_illustration" + 3D/stylized concept keywords in "imageQuery" (PREFER mixing "3d ..." styles like "3d rocket growth", "3d gold coins wealth", "3d glowing brain").
+  * "pixabay_vector" + clean minimal graphic keywords in "imageQuery" for crisp transparent PNG vectors/icons (e.g. "bar chart growth arrow", "target goal check", "analytics shield").
+  * "pixabay_photo" + specific real-world scene keywords in "imageQuery" (e.g. "coffee workspace notebook", "city night neon lights").
+  * "pixabay_video" + clean motion nouns in "videoQuery" (1-2 beats) when moving B-roll fits best (e.g. "ocean waves aerial", "city timelapse lights", "typing developer screen").
   * "ai_motion" (no photo/video query) when pure bespoke animated AI vector charts, progress rings, or typographic graphics fit sharply!
 - STRICT ZERO FAKE METRICS: Only set "metricValue" when a number is spoken aloud in that sentence.`;
 
   const transitionGuidance = `RUNTIME TRANSITIONS, EFFECTS & CAMERA ANGLES (CREATE ON THE SPOT MATCHING REFERENCE):
 - Reference Transition DNA: kind="${refTrans?.kind || style.preferredTransition}", colors=${style.primaryAccent} / ${style.secondaryAccent}, direction=${refTrans?.direction || 'right'}, blur=${refTrans?.blurPx ?? 12}, chromatic=${refTrans?.chromaticOffsetPx ?? 8}.
 - Reference Camera Angles Profile: [${anglesHint}] with avgShotLength=${style.avgShotLengthSec.toFixed(1)}s and zoom=${style.zoomIntensity.toFixed(2)}.
-- On normal A-roll cuts: vary camera framing actively using zoomFrom/zoomTo (1.00..${Math.min(1.18, style.zoomIntensity + 0.04).toFixed(2)}), panXFrom/panXTo (-18..+18), panYFrom/panYTo (-10..+10), and subtle camera angle rotateDegFrom/rotateDegTo (-1.6..+1.6 degrees) matching [${anglesHint}].
-- On "motion_highlight" & key punch cuts (spaced cleanly apart): set "transitionIn" + craft bespoke "runtimeTransition" ({kind, durationFrames: 5..11, direction, primaryColor, secondaryColor, intensity: 0.45..0.9, blurPx, chromaticOffsetPx}) suited to THAT cut & the reference vibe!`;
+- On normal A-roll cuts: vary camera framing actively using zoomFrom/zoomTo (1.00..${Math.min(1.16, style.zoomIntensity + 0.04).toFixed(2)}), panXFrom/panXTo (-16..+16), panYFrom/panYTo (-10..+10), and subtle camera angle rotateDegFrom/rotateDegTo (-1.5..+1.5 degrees) matching [${anglesHint}].
+- ANTI-LOOP TRANSITION SPACING: Use transitions ONLY on 2 to 3 major topic shifts spaced at least 3.6 seconds apart (default "transitionIn": "none" on most cuts!). Never loop the exact same transition back-to-back; keep "durationFrames" crisp at 5 to 7 frames and subtle "intensity" 0.38 to 0.58.`;
 
   return `You are an elite AI Reels Director, Motion-Graphics Designer, and Cinematographer.
 Edit this ${durationSec.toFixed(2)}s raw video to match the extracted Reference Video DNA 1:1 — ZERO templates!
@@ -584,7 +600,7 @@ function buildRuntimeTransitionForSegment(
     transitionIn: chosenKind,
     runtimeTransition: {
       kind: chosenKind,
-      durationFrames: Math.max(4, Math.min(14, Number(rt.durationFrames ?? recipe?.durationFrames ?? 7))),
+      durationFrames: Math.max(4, Math.min(7, Number(rt.durationFrames ?? recipe?.durationFrames ?? 6))),
       direction: ['left', 'right', 'up', 'down', 'in', 'out'].includes(rt.direction)
         ? rt.direction
         : recipe?.direction || 'right',
@@ -596,11 +612,11 @@ function buildRuntimeTransitionForSegment(
         typeof rt.secondaryColor === 'string' && /^#[0-9A-Fa-f]{3,6}$/.test(rt.secondaryColor)
           ? rt.secondaryColor
           : recipe?.secondaryColor || style.secondaryAccent || '#BFFF0A',
-      intensity: Math.max(0.25, Math.min(1, Number(rt.intensity ?? recipe?.intensity ?? 0.65))),
-      blurPx: Math.max(0, Math.min(24, Number(rt.blurPx ?? recipe?.blurPx ?? 12))),
+      intensity: Math.max(0.32, Math.min(0.62, Number(rt.intensity ?? recipe?.intensity ?? 0.48))),
+      blurPx: Math.max(0, Math.min(18, Number(rt.blurPx ?? recipe?.blurPx ?? 10))),
       chromaticOffsetPx: Math.max(
         0,
-        Math.min(18, Number(rt.chromaticOffsetPx ?? recipe?.chromaticOffsetPx ?? 8))
+        Math.min(14, Number(rt.chromaticOffsetPx ?? recipe?.chromaticOffsetPx ?? 8))
       ),
     },
   };
@@ -1075,7 +1091,7 @@ export function buildContiguousTimelineFromWords(
         c.transitionIn = 'none';
         c.runtimeTransition = undefined;
       } else if (c.transitionIn !== 'none') {
-        if (transitionsSeen >= 3 || c.startSec - lastTransitionSec < 3.0) {
+        if (transitionsSeen >= 3 || c.startSec - lastTransitionSec < 3.6) {
           c.transitionIn = 'none';
           c.runtimeTransition = undefined;
         } else {
@@ -1112,10 +1128,20 @@ export function buildContiguousTimelineFromWords(
               ? 'split_pip'
               : 'fullscreen';
           picked.type = 'motion_highlight';
-          if (style.runtimeTransitionRecipe && style.runtimeTransitionRecipe.kind !== 'none' && transitionsSeen < 3) {
+          if (
+            style.runtimeTransitionRecipe &&
+            style.runtimeTransitionRecipe.kind !== 'none' &&
+            transitionsSeen < 3 &&
+            picked.startSec - lastTransitionSec >= 3.6
+          ) {
             picked.transitionIn = style.runtimeTransitionRecipe.kind;
-            picked.runtimeTransition = { ...style.runtimeTransitionRecipe };
+            picked.runtimeTransition = {
+              ...style.runtimeTransitionRecipe,
+              durationFrames: Math.min(7, style.runtimeTransitionRecipe.durationFrames || 6),
+              intensity: Math.min(0.55, style.runtimeTransitionRecipe.intensity || 0.45),
+            };
             transitionsSeen++;
+            lastTransitionSec = picked.startSec;
           }
           picked.runtimeMotion = {
             mode,
@@ -1174,12 +1200,29 @@ export function buildContiguousTimelineFromWords(
     }
   }
 
-  const finalSegs: TimelineSegment[] = output.map(({ _dropSegment: _unused, ...seg }) => ({
-    ...seg,
-    transitionIn: seg.transitionIn || 'none',
-    sourceStartSec: seg.startSec,
-    sourceEndSec: seg.endSec,
-  }));
+  let nonSilenceTransitions = 0;
+  let lastNonSilenceTransSec = -10;
+  const finalSegs: TimelineSegment[] = output.map(({ _dropSegment: _unused, ...seg }, idx) => {
+    let transitionIn = seg.transitionIn || 'none';
+    let runtimeTransition = seg.runtimeTransition;
+    if (idx === 0 || transitionIn === 'none') {
+      transitionIn = 'none';
+      runtimeTransition = undefined;
+    } else if (nonSilenceTransitions >= 3 || seg.startSec - lastNonSilenceTransSec < 3.6) {
+      transitionIn = 'none';
+      runtimeTransition = undefined;
+    } else {
+      nonSilenceTransitions++;
+      lastNonSilenceTransSec = seg.startSec;
+    }
+    return {
+      ...seg,
+      transitionIn,
+      runtimeTransition,
+      sourceStartSec: seg.startSec,
+      sourceEndSec: seg.endSec,
+    };
+  });
   return {
     segments: finalSegs,
     briefs,
@@ -1263,45 +1306,70 @@ export async function generateRuntimeMotionScenesCore(
     }
   }
 
-  // Run Pixabay visuals & Pixabay B-roll video lookups concurrently
-  const imgPromises = imageJobs.map(async (job, idx) => {
-    try {
-      if (pixabayImageResolver) {
-        const typedQ =
-          job.imageType === 'all' ? job.prompt : `${job.imageType}:${job.prompt}`;
-        const res = await pixabayImageResolver(typedQ, job.mode, job.spokenContext, `${job.segId}_${idx}`);
-        if (res?.url) resolvedImages.set(job.segId, res.url);
-        return;
-      }
-      const res = await fetchPixabayInlineDataUrl(job.prompt, job.imageType, `${job.segId}_${idx}`);
-      if (res?.dataUrl) {
-        resolvedImages.set(job.segId, res.dataUrl);
-      }
-    } catch {
-      // Fall back smoothly to AI vector motion if Pixabay lookup has transient failure
-    }
-  });
+  // Run Pixabay visuals & Pixabay B-roll video lookups with reel-wide URL deduplication
+  // so repeated topics (e.g. "gold") never display identical photos/videos across scenes.
+  const usedPixabayUrls = new Set<string>();
+  const runSalt = Date.now() % 10000;
 
-  const vidPromises = videoJobs.map(async (job, idx) => {
-    try {
-      if (videoResolver) {
-        const res = await videoResolver(job.query, `${job.segId}_${idx}`);
-        if (res?.url) resolvedVideos.set(job.segId, res.url);
-        return;
-      }
-      const res = await resolvePixabayVideoAsset(job.query, `${job.segId}_${idx}`, 3_900_000);
-      if (res?.url) {
-        resolvedVideos.set(
-          job.segId,
-          `/api/media-proxy?url=${encodeURIComponent(res.url)}`
+  const runImageQueue = async () => {
+    for (let idx = 0; idx < imageJobs.length; idx++) {
+      const job = imageJobs[idx];
+      try {
+        if (pixabayImageResolver) {
+          const typedQ =
+            job.imageType === 'all' ? job.prompt : `${job.imageType}:${job.prompt}`;
+          const res = await pixabayImageResolver(
+            typedQ,
+            job.mode,
+            job.spokenContext,
+            `${job.segId}_${idx}_${runSalt}`
+          );
+          if (res?.url) resolvedImages.set(job.segId, res.url);
+          continue;
+        }
+        const res = await fetchPixabayInlineDataUrl(
+          job.prompt,
+          job.imageType,
+          `${job.segId}_${idx}_${runSalt}`,
+          usedPixabayUrls
         );
+        if (res?.dataUrl) {
+          resolvedImages.set(job.segId, res.dataUrl);
+        }
+      } catch {
+        // Fall back smoothly to AI vector motion if Pixabay lookup fails
       }
-    } catch {
-      // Fall back cleanly to AI vector scene if video lookup fails
     }
-  });
+  };
 
-  await Promise.all([...imgPromises, ...vidPromises]);
+  const runVideoQueue = async () => {
+    for (let idx = 0; idx < videoJobs.length; idx++) {
+      const job = videoJobs[idx];
+      try {
+        if (videoResolver) {
+          const res = await videoResolver(job.query, `${job.segId}_${idx}_${runSalt}`);
+          if (res?.url) resolvedVideos.set(job.segId, res.url);
+          continue;
+        }
+        const res = await resolvePixabayVideoAsset(
+          job.query,
+          `${job.segId}_${idx}_${runSalt}`,
+          3_900_000,
+          usedPixabayUrls
+        );
+        if (res?.url) {
+          resolvedVideos.set(
+            job.segId,
+            `/api/media-proxy?url=${encodeURIComponent(res.url)}`
+          );
+        }
+      } catch {
+        // Fall back cleanly to AI vector scene if video lookup fails
+      }
+    }
+  };
+
+  await Promise.all([runImageQueue(), runVideoQueue()]);
 
   const sceneRequests = motionSegs.slice(0, 6).map((seg) => {
     const rm = seg.runtimeMotion;
@@ -1345,12 +1413,12 @@ SCENES TO DESIGN ON THE SPOT (ALL IN ONE RESPONSE):
 ${JSON.stringify(sceneRequests)}
 
 DESIGN RULES PER SCENE:
-1. Custom Vector Artwork ("kind": "svg_path"):
-   - Write distinctive custom SVG "pathD" illustrations in a 0..100 x 0..100 coordinate space tailored to each sentence's exact meaning (rocket, brain circuit, flame, crown, shield, clock, sparkle burst, waveform, coin stack, mountain peak, lightning, compass, lens).
+1. Custom Vector Artwork ("kind": "svg_path") — NEVER draw stars/sparkles:
+   - Write distinctive custom SVG "pathD" illustrations in a 0..100 x 0..100 coordinate space tailored to each sentence's exact meaning (rocket, brain circuit, flame, crown, shield, clock, waveform, coin stack, mountain peak, lightning bolt, compass, lens).
    - Animate smoothly using "draw_stroke", "float_y", "pulse_scale", "spin_slow", or "grow_up".
 2. Composition Without Collisions:
    - When BOTH "hasPixabayVisual": false AND "hasPixabayVideo": false -> place a centerpiece hero visual in "center_hero" ("svg_path", "chart_bars", "trend_line", "progress_ring", or "checklist_pills") plus 1-2 corner accents ("top_left_accent", "top_right_accent", "left_wing", "right_wing").
-   - When "hasPixabayVisual": true OR "hasPixabayVideo": true -> keep the center clean ("photoLayout": "floating_card" or "tilted_badge") and place ONLY 1-2 surrounding decorative vector accents in corner/wing slots!
+   - When "hasPixabayVisual": true OR "hasPixabayVideo": true -> keep the center clean ("photoLayout": "floating_card" or "tilted_badge") and place ONLY 1-2 clean vector accents ("orbit_ring", "arrow_pointer", or custom "svg_path" — NEVER stars!) in corner/wing slots!
    - Never reuse the same "slot" inside one scene.
 3. ZERO FAKE NUMBERS: NEVER invent fake metrics like "10X" or "100%". Only include numbers in "kickerBadge" or "centerLabel" when "spokenMetric" is present.`;
 
@@ -1386,20 +1454,24 @@ DESIGN RULES PER SCENE:
               ? ['top_right_accent', 'top_left_accent', 'right_wing', 'left_wing']
               : ['center_hero', 'top_right_accent', 'top_left_accent', 'right_wing'];
             const safeVectors = Array.isArray(sc.vectors)
-              ? sc.vectors.slice(0, 4).map((v: any, vIdx: number) => {
-                  let chosenSlot: string = v?.slot || defaultSlotOrder[vIdx % defaultSlotOrder.length];
-                  if (hasCenterMedia && chosenSlot === 'center_hero') {
-                    chosenSlot = 'top_right_accent';
-                  }
-                  if (usedSlots.has(chosenSlot)) {
-                    chosenSlot =
-                      defaultSlotOrder.find((s) => !usedSlots.has(s)) ||
-                      defaultSlotOrder[vIdx % defaultSlotOrder.length];
-                  }
-                  usedSlots.add(chosenSlot);
-                  return {
-                    kind: v?.kind || 'spark_star',
-                    slot: chosenSlot,
+              ? sc.vectors
+                  .filter((v: any) => v?.kind !== 'spark_star')
+                  .slice(0, 4)
+                  .map((v: any, vIdx: number) => {
+                    let chosenSlot: string =
+                      v?.slot || defaultSlotOrder[vIdx % defaultSlotOrder.length];
+                    if (hasCenterMedia && chosenSlot === 'center_hero') {
+                      chosenSlot = 'top_right_accent';
+                    }
+                    if (usedSlots.has(chosenSlot)) {
+                      chosenSlot =
+                        defaultSlotOrder.find((s) => !usedSlots.has(s)) ||
+                        defaultSlotOrder[vIdx % defaultSlotOrder.length];
+                    }
+                    usedSlots.add(chosenSlot);
+                    return {
+                      kind: v?.kind && v.kind !== 'spark_star' ? v.kind : 'orbit_ring',
+                      slot: chosenSlot,
                     pathD: typeof v?.pathD === 'string' ? v.pathD : undefined,
                     fillColor: typeof v?.fillColor === 'string' ? v.fillColor : undefined,
                     strokeColor: typeof v?.strokeColor === 'string' ? v.strokeColor : undefined,

@@ -6,6 +6,7 @@ export type PixabayImageType = 'all' | 'photo' | 'illustration' | 'vector';
 export interface PixabayVisualResult {
   url: string;
   previewUrl?: string;
+  pageUrl?: string;
   query: string;
   imageType: PixabayImageType;
   tags: string;
@@ -37,9 +38,10 @@ export function parseTypedMediaQuery(
   const match = /^(photo|illustration|vector|all):\s*(.+)$/i.exec(trimmed);
   if (match) {
     return {
-      imageType: explicitType && explicitType !== 'all'
-        ? explicitType
-        : (match[1].toLowerCase() as PixabayImageType),
+      imageType:
+        explicitType && explicitType !== 'all'
+          ? explicitType
+          : (match[1].toLowerCase() as PixabayImageType),
       query: match[2].trim(),
     };
   }
@@ -70,6 +72,11 @@ function tokenizeQuery(q: string): string[] {
     'to',
     'hd',
     '4k',
+    '3d',
+    'render',
+    'icon',
+    'vector',
+    'illustration',
     'background',
     'effect',
   ]);
@@ -80,13 +87,22 @@ function tokenizeQuery(q: string): string[] {
     .filter((w) => w.length >= 2 && !stop.has(w));
 }
 
-function scoreTags(tags: string, tokens: string[], likes = 0, downloads = 0): number {
+function scoreTags(
+  tags: string,
+  tokens: string[],
+  likes = 0,
+  downloads = 0
+): { score: number; tokenMatches: number } {
   const hay = (tags || '').toLowerCase();
-  let score = Math.min(20, Math.log10(Math.max(10, likes + downloads / 10)) * 4);
+  let tokenMatches = 0;
   for (const tok of tokens) {
-    if (hay.includes(tok)) score += 30;
+    if (hay.includes(tok)) tokenMatches++;
   }
-  return score;
+  const pop = Math.min(18, Math.log10(Math.max(10, likes + downloads / 12)) * 3.5);
+  return {
+    score: tokenMatches * 35 + (hay.includes('3d') ? 8 : 0) + pop,
+    tokenMatches,
+  };
 }
 
 function seededOffset(seed: string, len: number): number {
@@ -106,13 +122,15 @@ function buildPixabayImageUrlCandidates(hit: any): string[] {
 }
 
 /**
- * Searches Pixabay across photo / illustration / vector / all with automatic query relaxation.
+ * Searches Pixabay across photo / illustration / vector / all (including 3D illustrations),
+ * requiring tag relevance and excluding already-used URLs so different scenes or videos get unique visuals.
  * Note: Pixabay API enforces per_page >= 3 (passing < 3 causes HTTP 400).
  */
 export async function resolvePixabayVisualAsset(
   rawQuery: string,
   preferredType: PixabayImageType = 'all',
-  seed = ''
+  seed = '',
+  excludeUrls?: Set<string>
 ): Promise<PixabayVisualResult | null> {
   const key = getPixabayApiKey();
   const parsed = parseTypedMediaQuery(rawQuery, preferredType);
@@ -137,7 +155,7 @@ export async function resolvePixabayVisualAsset(
   for (const imgType of typesToTry) {
     for (const q of queriesToTry) {
       try {
-        const apiUrl = `https://pixabay.com/api/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&image_type=${imgType}&per_page=8&safesearch=true`;
+        const apiUrl = `https://pixabay.com/api/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&image_type=${imgType}&per_page=12&safesearch=true`;
         const res = await fetch(apiUrl, { signal: AbortSignal.timeout(7000) });
         if (!res.ok) continue;
         const json = (await res.json()) as any;
@@ -145,25 +163,53 @@ export async function resolvePixabayVisualAsset(
         if (hits.length === 0) continue;
 
         const ranked = hits
-          .map((h) => ({
-            hit: h,
-            score: scoreTags(h.tags || '', tokens, Number(h.likes || 0), Number(h.downloads || 0)),
-          }))
-          .sort((a, b) => b.score - a.score);
+          .map((h) => {
+            const scored = scoreTags(
+              h.tags || '',
+              tokens,
+              Number(h.likes || 0),
+              Number(h.downloads || 0)
+            );
+            const candidates = buildPixabayImageUrlCandidates(h);
+            const unused = candidates.filter((u) => !excludeUrls?.has(u));
+            return {
+              hit: h,
+              bestUrl: unused[0] || candidates[0] || '',
+              allCandidates: candidates,
+              score: scored.score,
+              tokenMatches: scored.tokenMatches,
+              isDuplicate: Boolean(excludeUrls && candidates.some((u) => excludeUrls.has(u))),
+            };
+          })
+          .filter((r) => Boolean(r.bestUrl) && (tokens.length === 0 || r.tokenMatches >= 1))
+          .sort((a, b) => {
+            if (a.isDuplicate !== b.isDuplicate) return a.isDuplicate ? 1 : -1;
+            return b.score - a.score;
+          });
 
-        const topPool = ranked.slice(0, Math.min(3, ranked.length));
-        const pick = topPool[seededOffset(seed || q, topPool.length)]?.hit || ranked[0].hit;
-        const urlCandidates = buildPixabayImageUrlCandidates(pick);
-        const bestUrl = urlCandidates[0];
-        if (!bestUrl) continue;
+        if (ranked.length === 0) continue;
 
-        const isPng = /\.png(\?|$)/i.test(bestUrl);
+        const freshPool = ranked.filter((r) => !r.isDuplicate);
+        const pool = (freshPool.length > 0 ? freshPool : ranked).slice(
+          0,
+          Math.min(6, ranked.length)
+        );
+        const chosen = pool[seededOffset(seed || `${q}_${Date.now()}`, pool.length)] || ranked[0];
+        if (!chosen?.bestUrl) continue;
+
+        if (excludeUrls) {
+          for (const c of chosen.allCandidates) excludeUrls.add(c);
+          if (chosen.hit?.id) excludeUrls.add(`pxid:${chosen.hit.id}`);
+        }
+
+        const isPng = /\.png(\?|$)/i.test(chosen.bestUrl);
         return {
-          url: bestUrl,
-          previewUrl: pick.previewURL,
+          url: chosen.bestUrl,
+          previewUrl: chosen.hit.previewURL,
+          pageUrl: chosen.hit.pageURL,
           query: q,
           imageType: imgType,
-          tags: String(pick.tags || q),
+          tags: String(chosen.hit.tags || q),
           sourceName:
             imgType === 'vector'
               ? 'Pixabay Vector'
@@ -183,38 +229,27 @@ export async function resolvePixabayVisualAsset(
 }
 
 /**
- * Resolves a Pixabay visual and inlines small assets (< 550 KB) into data URLs so Serverless browser
+ * Resolves a Pixabay visual and inlines assets (< 550 KB) into data URLs so Serverless browser
  * playback and Canvas MP4 export never hit 429 or CORS/expiry issues.
  */
 export async function fetchPixabayInlineDataUrl(
   rawQuery: string,
   preferredType: PixabayImageType = 'all',
-  seed = ''
-): Promise<{ dataUrl: string; query: string; sourceName: string; imageType: PixabayImageType } | null> {
-  const key = getPixabayApiKey();
+  seed = '',
+  excludeUrls?: Set<string>
+): Promise<{
+  dataUrl: string;
+  query: string;
+  sourceName: string;
+  imageType: PixabayImageType;
+  resolvedUrl: string;
+} | null> {
   const parsed = parseTypedMediaQuery(rawQuery, preferredType);
-  const resolved = await resolvePixabayVisualAsset(parsed.query, parsed.imageType, seed);
+  const resolved = await resolvePixabayVisualAsset(parsed.query, parsed.imageType, seed, excludeUrls);
   if (!resolved) return null;
 
-  // Try resolved CDN URL and fallback webformat if needed
-  const retryUrls = [resolved.url];
-  try {
-    const apiUrl = `https://pixabay.com/api/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(resolved.query)}&image_type=${resolved.imageType}&per_page=8&safesearch=true`;
-    const r = await fetch(apiUrl, { signal: AbortSignal.timeout(5500) });
-    if (r.ok) {
-      const j = (await r.json()) as any;
-      const first = j?.hits?.[0];
-      if (first) {
-        for (const u of buildPixabayImageUrlCandidates(first)) {
-          if (!retryUrls.includes(u)) retryUrls.push(u);
-        }
-      }
-    }
-  } catch {
-    // ignore metadata refresh failure
-  }
-
-  for (const url of retryUrls.slice(0, 3)) {
+  const urls = [resolved.url];
+  for (const url of urls) {
     try {
       const res = await fetch(url, {
         signal: AbortSignal.timeout(7000),
@@ -231,29 +266,30 @@ export async function fetchPixabayInlineDataUrl(
         query: resolved.query,
         sourceName: resolved.sourceName,
         imageType: resolved.imageType,
+        resolvedUrl: resolved.url,
       };
     } catch {
-      // try next CDN URL
+      // ignore transient inline failure
     }
   }
 
-  // Fallback to CORS proxy path if asset > 600 KB or transient fetch failed
   return {
     dataUrl: `/api/media-proxy?url=${encodeURIComponent(resolved.url)}`,
     query: resolved.query,
     sourceName: resolved.sourceName,
     imageType: resolved.imageType,
+    resolvedUrl: resolved.url,
   };
 }
 
 /**
- * Searches Pixabay Video API (per_page >= 3), picking clips <= maxBytes (default 3.9 MB for Vercel proxy)
- * and falling back gracefully to Wikimedia/Internet Archive open-source video if zero Pixabay hits exist.
+ * Searches Pixabay Video API (per_page >= 3), enforcing tag relevance and avoiding duplicate picks.
  */
 export async function resolvePixabayVideoAsset(
   query: string,
   seed = '',
-  maxBytes = 3_900_000
+  maxBytes = 3_900_000,
+  excludeUrls?: Set<string>
 ): Promise<PixabayVideoResult | null> {
   const key = getPixabayApiKey();
   const cleanQ = query.trim().replace(/\s+/g, ' ');
@@ -266,21 +302,29 @@ export async function resolvePixabayVideoAsset(
 
     for (const q of queriesToTry) {
       try {
-        const apiUrl = `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&per_page=8&safesearch=true`;
+        const apiUrl = `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&per_page=10&safesearch=true`;
         const res = await fetch(apiUrl, { signal: AbortSignal.timeout(7000) });
         if (!res.ok) continue;
         const json = (await res.json()) as any;
         const hits: any[] = Array.isArray(json?.hits) ? json.hits : [];
         if (hits.length === 0) continue;
 
-        const candidates: Array<{ url: string; tags: string; size: number; score: number }> = [];
+        const candidates: Array<{
+          url: string;
+          tags: string;
+          size: number;
+          score: number;
+          tokenMatches: number;
+          isDuplicate: boolean;
+        }> = [];
         for (const hit of hits) {
-          const baseScore = scoreTags(
+          const scored = scoreTags(
             hit.tags || '',
             tokens,
             Number(hit.likes || 0),
             Number(hit.downloads || 0)
           );
+          if (tokens.length > 0 && scored.tokenMatches === 0) continue;
           const variants = [hit.videos?.small, hit.videos?.tiny, hit.videos?.medium];
           for (const v of variants) {
             if (!v?.url) continue;
@@ -290,7 +334,9 @@ export async function resolvePixabayVideoAsset(
                 url: v.url,
                 tags: String(hit.tags || q),
                 size: sz,
-                score: baseScore + (v === hit.videos?.small ? 6 : 2),
+                score: scored.score + (v === hit.videos?.small ? 6 : 2),
+                tokenMatches: scored.tokenMatches,
+                isDuplicate: Boolean(excludeUrls?.has(v.url)),
               });
               break;
             }
@@ -298,9 +344,17 @@ export async function resolvePixabayVideoAsset(
         }
 
         if (candidates.length > 0) {
-          candidates.sort((a, b) => b.score - a.score);
-          const topPool = candidates.slice(0, Math.min(3, candidates.length));
-          const chosen = topPool[seededOffset(seed || q, topPool.length)] || candidates[0];
+          candidates.sort((a, b) => {
+            if (a.isDuplicate !== b.isDuplicate) return a.isDuplicate ? 1 : -1;
+            return b.score - a.score;
+          });
+          const fresh = candidates.filter((c) => !c.isDuplicate);
+          const pool = (fresh.length > 0 ? fresh : candidates).slice(
+            0,
+            Math.min(5, candidates.length)
+          );
+          const chosen = pool[seededOffset(seed || `${q}_${Date.now()}`, pool.length)] || candidates[0];
+          if (excludeUrls) excludeUrls.add(chosen.url);
           return {
             url: chosen.url,
             query: q,
@@ -316,9 +370,9 @@ export async function resolvePixabayVideoAsset(
     }
   }
 
-  // Fallback to Internet Archive / Wikimedia CC video if Pixabay found no match
   const osVid = await resolveOpenSourceVideoAsset(cleanQ || 'motion background', seed, maxBytes);
   if (!osVid) return null;
+  if (excludeUrls) excludeUrls.add(osVid.url);
   return {
     url: osVid.url,
     query: cleanQ || 'motion background',
