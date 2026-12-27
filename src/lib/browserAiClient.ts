@@ -85,7 +85,7 @@ export async function extractReferenceStyleInBrowser(file: File): Promise<StyleD
  * Serverless SaaS editing flow:
  * 1. Extract 12kHz WAV + silence windows natively in browser.
  * 2. Call /api/captions for Verbatim ASR + Reference-matched Cuts, Camera Angles & Runtime Transitions.
- * 3. Call /api/motion (AI Motion + Nano Banana Images + Open-Source B-Roll Video), /api/bgm, and /api/sfx in parallel.
+ * 3. Call /api/motion (AI Motion + Pixabay Photos/Vectors/Illustrations/Videos), /api/bgm, and /api/sfx in parallel.
  */
 export async function analyzeVideoWithServerlessPipeline(
   params: ServerlessAnalyzeParams
@@ -187,7 +187,7 @@ export async function analyzeVideoWithServerlessPipeline(
     });
     const motionData = await parseApiJson<{
       scenesById?: Record<string, TimelineSegment['runtimeMotion']>;
-    }>(motionRes, 'AI motion / Nano Banana generation failed');
+    }>(motionRes, 'AI motion / Pixabay media generation failed');
     return motionData.scenesById || {};
   };
 

@@ -4,7 +4,6 @@ import ffmpegPath from 'ffmpeg-static';
 import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
-import { generateNanoBananaImage } from './nanoBanana';
 import {
   getOpenSourceBgmCandidates,
   resolveOpenSourceBgmTrack,
@@ -13,8 +12,13 @@ import {
   getOpenSourceSfxCandidates,
   getOpenSourceVideoCandidates,
   resolveOpenSourceSfxAsset,
-  resolveOpenSourceVideoAsset,
 } from './openSourceMedia';
+import {
+  parseTypedMediaQuery,
+  PixabayImageType,
+  resolvePixabayVideoAsset,
+  resolvePixabayVisualAsset,
+} from './pixabayMedia';
 
 const execFileAsync = promisify(execFile);
 
@@ -143,74 +147,47 @@ export async function extractCleanBgmAudio(
 }
 
 /**
- * Generates & caches a bespoke AI visual image strictly via Google Nano Banana on local disk.
+ * Fetches & caches a bespoke Pixabay Photo / Illustration / Vector on local disk.
+ * Preserves transparent PNGs cleanly for vectors & illustrations.
  */
-export async function fetchNanoBananaMotionImageAsset(params: {
-  prompt: string;
-  spokenContext?: string;
-  aspectRatio?: '1:1' | '9:16' | '4:5';
-  paletteColors?: { bg?: string; primary?: string; secondary?: string };
-  colorGrade?: string;
+export async function fetchPixabayMotionImageAsset(params: {
+  query: string;
+  imageType?: PixabayImageType;
+  seed?: string;
 }): Promise<{ url: string; query: string } | null> {
-  const apiKey = process.env.GEMINI_API_KEY || '';
-  const cleanQ = params.prompt.trim().replace(/\s+/g, ' ');
-  if (!cleanQ || !apiKey) return null;
+  const parsed = parseTypedMediaQuery(params.query, params.imageType || 'all');
+  if (!parsed.query) return null;
 
-  const key = hashKey('nb', `${cleanQ}:${params.aspectRatio || '1:1'}:${params.paletteColors?.primary || ''}`);
-  const cachedImg = path.join(MOTION_IMG_CACHE_DIR, `${key}.jpg`);
-  if (fs.existsSync(cachedImg) && fs.statSync(cachedImg).size > 8000) {
-    return {
-      url: `/media/media_cache/motion_imgs/${key}.jpg`,
-      query: cleanQ,
-    };
+  const key = hashKey('px', `${parsed.imageType}:${parsed.query}`);
+  const cachedPng = path.join(MOTION_IMG_CACHE_DIR, `${key}.png`);
+  const cachedJpg = path.join(MOTION_IMG_CACHE_DIR, `${key}.jpg`);
+  if (fs.existsSync(cachedPng) && fs.statSync(cachedPng).size > 2000) {
+    return { url: `/media/media_cache/motion_imgs/${key}.png`, query: parsed.query };
+  }
+  if (fs.existsSync(cachedJpg) && fs.statSync(cachedJpg).size > 3000) {
+    return { url: `/media/media_cache/motion_imgs/${key}.jpg`, query: parsed.query };
   }
 
-  const generated = await generateNanoBananaImage({
-    apiKey,
-    subjectPrompt: cleanQ,
-    spokenContext: params.spokenContext,
-    aspectRatio: params.aspectRatio || '1:1',
-    paletteColors: params.paletteColors,
-    colorGrade: params.colorGrade,
-  });
+  const resolved = await resolvePixabayVisualAsset(parsed.query, parsed.imageType, params.seed || key);
+  if (!resolved) return null;
 
-  const b64 = generated.dataUrl.split(',')[1];
-  if (!b64) return null;
-
-  const tmpRaw = path.join(MOTION_IMG_CACHE_DIR, `${key}_raw`);
-  fs.writeFileSync(tmpRaw, Buffer.from(b64, 'base64'));
-  try {
-    await execFileAsync(getFfmpeg(), [
-      '-y',
-      '-i',
-      tmpRaw,
-      '-vf',
-      'scale=min(1080\\,iw):-2:flags=lanczos',
-      '-q:v',
-      '2',
-      '-frames:v',
-      '1',
-      cachedImg,
-    ]);
-    fs.unlink(tmpRaw, () => {});
-    if (fs.existsSync(cachedImg) && fs.statSync(cachedImg).size > 8000) {
-      return {
-        url: `/media/media_cache/motion_imgs/${key}.jpg`,
-        query: cleanQ,
-      };
-    }
-  } catch {
-    fs.renameSync(tmpRaw, cachedImg);
+  const isPng = resolved.mimeType === 'image/png';
+  const targetPath = isPng ? cachedPng : cachedJpg;
+  const ok = await downloadBinarySafe(resolved.url, targetPath, 'image/', 1500, 12 * 1024 * 1024);
+  if (ok) {
     return {
-      url: `/media/media_cache/motion_imgs/${key}.jpg`,
-      query: cleanQ,
+      url: `/media/media_cache/motion_imgs/${path.basename(targetPath)}`,
+      query: resolved.query,
     };
   }
-  return null;
+  return {
+    url: `/api/media-proxy?url=${encodeURIComponent(resolved.url)}`,
+    query: resolved.query,
+  };
 }
 
 /**
- * Fetches & normalizes an open-source B-roll MP4 clip from Wikimedia Commons / Internet Archive CC libraries.
+ * Fetches & normalizes a Pixabay B-roll MP4 clip (with open-source Wikimedia/Archive fallback).
  */
 export async function fetchOpenSourceBrollVideoAsset(
   query: string,
@@ -219,19 +196,22 @@ export async function fetchOpenSourceBrollVideoAsset(
   const cleanQ = query.trim().replace(/\s+/g, ' ');
   if (!cleanQ) return null;
 
-  const key = hashKey('osvid', `${cleanQ}:${variationSeed}`);
+  const key = hashKey('pxvid', `${cleanQ}:${variationSeed}`);
   const cachedMp4 = path.join(VIDEO_CACHE_DIR, `${key}.mp4`);
   if (fs.existsSync(cachedMp4) && fs.statSync(cachedMp4).size > 40000) {
     return {
       url: `/media/media_cache/videos/${key}.mp4`,
       query: cleanQ,
-      sourceName: 'Cached Open-Source Video',
+      sourceName: 'Cached Pixabay / CC Video',
     };
   }
 
-  const liveHit = await resolveOpenSourceVideoAsset(cleanQ, variationSeed, 15 * 1024 * 1024);
+  const liveHit = await resolvePixabayVideoAsset(cleanQ, variationSeed, 15 * 1024 * 1024);
   const pool = liveHit
-    ? [liveHit, ...getOpenSourceVideoCandidates(cleanQ, variationSeed).filter((c) => c.url !== liveHit.url)]
+    ? [
+        { url: liveHit.url, sourceName: liveHit.sourceName },
+        ...getOpenSourceVideoCandidates(cleanQ, variationSeed).filter((c) => c.url !== liveHit.url),
+      ]
     : getOpenSourceVideoCandidates(cleanQ, variationSeed);
 
   for (const cand of pool.slice(0, 4)) {

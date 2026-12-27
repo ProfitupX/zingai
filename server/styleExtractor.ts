@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { StyleDNA } from '../src/types/timeline';
-import { callSingleGeminiModel, parseGeminiJson } from './geminiConfig';
+import { callGeminiWithFallback, parseGeminiJson } from './geminiConfig';
 import { deleteGeminiFile, uploadFileToGemini } from './geminiFiles';
 import { compressVideoForGemini, extractKeyframes, probeVideo } from './mediaProcessor';
 import {
@@ -31,7 +31,7 @@ export async function extractStyleFromReferenceVideo(
       const uploaded = await uploadFileToGemini(compressedPath, 'video/mp4', apiKey);
       uploadedName = uploaded.name;
 
-      const json = await callSingleGeminiModel(apiKey, {
+      const json = await callGeminiWithFallback(apiKey, {
         contents: [
           {
             parts: [
@@ -66,7 +66,7 @@ export async function extractStyleFromReferenceVideo(
       },
     }));
 
-    const json = await callSingleGeminiModel(apiKey, {
+    const json = await callGeminiWithFallback(apiKey, {
       contents: [{ parts: [...imageParts, { text: prompt }] }],
       generationConfig: {
         temperature: 0.2,

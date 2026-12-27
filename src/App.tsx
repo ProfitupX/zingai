@@ -1351,7 +1351,7 @@ export function App() {
                   REEL STYLE.
                 </h2>
                 <p className="mt-3 max-w-lg text-xs sm:text-sm text-white/90 leading-relaxed font-medium">
-                  Upload your Reference Reel in Step 01, then drop up to 60s of raw talking footage — ZingAI clones exact captions, cut angles, runtime transitions, Nano Banana visuals &amp; open-source audio.
+                  Upload your Reference Reel in Step 01, then drop up to 60s of raw talking footage — ZingAI clones exact captions, cut angles, runtime transitions, Pixabay visuals &amp; open-source audio.
                 </p>
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">

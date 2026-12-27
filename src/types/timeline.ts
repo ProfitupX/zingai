@@ -185,6 +185,7 @@ export interface RuntimeMotionCode {
   secondaryImageUrl?: string;
   videoBrollUrl?: string;
   mediaQuery?: string;
+  mediaType?: 'all' | 'photo' | 'illustration' | 'vector' | 'video';
   secondaryMediaQuery?: string;
   aiScene?: AiMotionScene;
   html?: string;

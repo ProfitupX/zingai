@@ -20,11 +20,13 @@ import {
   generateCaptionEditWithGemini,
   generateRuntimeMotionScenes,
 } from './geminiDirector';
-import { SINGLE_GEMINI_MODEL } from './geminiConfig';
+import { getGeminiModelChain, PRIMARY_GEMINI_MODEL } from './geminiConfig';
+import { resolveOpenSourceSfxAsset } from './openSourceMedia';
 import {
-  resolveOpenSourceSfxAsset,
-  resolveOpenSourceVideoAsset,
-} from './openSourceMedia';
+  formatTypedMediaQuery,
+  PixabayImageType,
+  resolvePixabayVideoAsset,
+} from './pixabayMedia';
 import {
   generateCaptionsTimelineFromAudio,
   generateRuntimeMotionScenesCore,
@@ -150,7 +152,8 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     mode: IS_LOCAL_SERVER ? 'local' : 'saas',
-    model: SINGLE_GEMINI_MODEL,
+    model: PRIMARY_GEMINI_MODEL,
+    fallbackModels: getGeminiModelChain(),
   });
 });
 
@@ -323,28 +326,28 @@ app.get('/api/sfx', async (req, res) => {
 });
 
 /**
- * Open-source B-roll video resolver (Internet Archive / Wikimedia Commons CC)
+ * Pixabay + Open-source B-roll video resolver
  */
 app.get('/api/broll-video', async (req, res) => {
   const query = typeof req.query.q === 'string' ? req.query.q.trim() : 'tech kinetic motion';
   const seed = typeof req.query.seed === 'string' ? req.query.seed.trim() : String(Date.now());
   try {
-    const asset = await resolveOpenSourceVideoAsset(query, seed, 4_000_000);
+    const asset = await resolvePixabayVideoAsset(query, seed, 3_900_000);
     if (!asset) {
-      res.status(404).json({ error: 'No open-source B-roll video available' });
+      res.status(404).json({ error: 'No Pixabay / open-source B-roll video available' });
       return;
     }
     res.json({
       ok: true,
       videoUrl: `/api/media-proxy?url=${encodeURIComponent(asset.url)}`,
       directUrl: asset.url,
-      title: asset.title,
+      title: asset.tags,
       sourceName: asset.sourceName,
       license: asset.license,
     });
   } catch (err) {
     res.status(500).json({
-      error: err instanceof Error ? err.message : 'Open-source B-roll video lookup failed',
+      error: err instanceof Error ? err.message : 'Pixabay B-roll video lookup failed',
     });
   }
 });
@@ -415,10 +418,11 @@ app.post('/api/sfx/upload', upload.single('audioFile'), async (req, res) => {
 app.post('/api/motion/regenerate', async (req, res) => {
   try {
     const apiKey = process.env.GEMINI_API_KEY || '';
-    const { segment, brief, imageQuery, videoQuery, style } = req.body as {
+    const { segment, brief, imageQuery, imageType, videoQuery, style } = req.body as {
       segment?: ReelProject['segments'][number];
       brief?: string;
       imageQuery?: string;
+      imageType?: PixabayImageType;
       videoQuery?: string;
       style?: StyleDNA;
     };
@@ -429,6 +433,7 @@ app.post('/api/motion/regenerate', async (req, res) => {
 
     const nextImageQuery =
       typeof imageQuery === 'string' ? imageQuery.trim() : segment.runtimeMotion?.mediaQuery;
+    const nextImageType: PixabayImageType = imageType || 'all';
     const nextVideoQuery = typeof videoQuery === 'string' ? videoQuery.trim() : undefined;
     const segClone: ReelProject['segments'][number] = {
       ...segment,
@@ -442,6 +447,11 @@ app.post('/api/motion/regenerate', async (req, res) => {
         metricValue: segment.runtimeMotion?.metricValue,
         badgeText: segment.runtimeMotion?.badgeText,
         mediaQuery: nextImageQuery || nextVideoQuery || segment.runtimeMotion?.mediaQuery,
+        mediaType: nextVideoQuery
+          ? 'video'
+          : typeof imageQuery === 'string' && imageQuery.trim()
+            ? nextImageType
+            : segment.runtimeMotion?.mediaType,
         imageUrl: typeof imageQuery === 'string' ? undefined : segment.runtimeMotion?.imageUrl,
         videoBrollUrl:
           typeof videoQuery === 'string' || (typeof imageQuery === 'string' && imageQuery.trim())
@@ -461,7 +471,7 @@ app.post('/api/motion/regenerate', async (req, res) => {
     const briefs = new Map<string, string>([[segClone.id, fallbackBrief]]);
     const imgQueries = new Map<string, string>();
     if (typeof imageQuery === 'string' && imageQuery.trim()) {
-      imgQueries.set(segClone.id, imageQuery.trim());
+      imgQueries.set(segClone.id, formatTypedMediaQuery(imageQuery.trim(), nextImageType));
     }
     const vidQueries = new Map<string, string>();
     if (nextVideoQuery) {

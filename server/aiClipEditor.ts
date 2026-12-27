@@ -6,7 +6,7 @@ import {
   TransitionType,
   WordStyle,
 } from '../src/types/timeline';
-import { callSingleGeminiModel, parseGeminiJson } from './geminiConfig';
+import { callGeminiWithFallback, parseGeminiJson } from './geminiConfig';
 import { generateRuntimeMotionScenes } from './geminiDirector';
 
 const AI_EDIT_SCHEMA = {
@@ -172,11 +172,11 @@ INSTRUCTIONS:
 - Only populate fields needed to fulfill the user's request.
 - Cut/keep unwanted parts via "removeSegmentIds" or "keepOnlySegmentIds".
 - Fix caption words or word emphasis styles via "wordEdits".
-- Add custom runtime AI visuals / Nano Banana images ("imageQuery") / Open-Source videos ("videoQuery") via "makeMotionSegments"; remove them via "removeAllMotion" or "removeMotionSegmentIds".
+- Add custom runtime AI visuals / Pixabay photos, illustrations & vectors ("imageQuery") / Pixabay videos ("videoQuery") via "makeMotionSegments"; remove them via "removeAllMotion" or "removeMotionSegmentIds".
 - Adjust live colors, animations, transitions ("transitionKind"), color grading ("colorGrade"), BGM or SFX via "styleUpdates".
 - Always return a concise friendly "summary".`;
 
-  const json = await callSingleGeminiModel(apiKey, {
+  const json = await callGeminiWithFallback(apiKey, {
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: {
       temperature: 0.2,

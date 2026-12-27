@@ -8,7 +8,7 @@ import {
   TransitionType,
   WordStyle,
 } from '../src/types/timeline.js';
-import { callSingleGeminiModel, parseGeminiJson } from './geminiConfig.js';
+import { callGeminiWithFallback, parseGeminiJson } from './geminiConfig.js';
 
 export const CLONE_ALLOWED_STYLES: WordStyle[] = [
   'regular',
@@ -376,7 +376,7 @@ export async function extractStyleFromKeyframesBase64(
     },
   }));
 
-  const json = await callSingleGeminiModel(apiKey, {
+  const json = await callGeminiWithFallback(apiKey, {
     contents: [{ parts: [...imageParts, { text: buildStylePrompt() }] }],
     generationConfig: {
       temperature: 0.2,

@@ -15,8 +15,8 @@ const PSYCHOLOGY_STAGES = [
   },
   {
     icon: Film,
-    title: '03 • Generating AI Visuals & B-Roll',
-    desc: 'Creating custom AI motion graphics, Nano Banana imagery & open-source video cutaways...',
+    title: '03 • Generating AI Motion & Pixabay Media',
+    desc: 'Creating custom AI motion graphics, Pixabay photos/illustrations/vectors & B-roll clips...',
   },
   {
     icon: Music,

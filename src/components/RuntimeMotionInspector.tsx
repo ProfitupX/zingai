@@ -4,6 +4,8 @@ import { apiUrl, parseApiJson } from '../lib/apiClient';
 import { buildStyledVectorFallback } from '../lib/motionFallback';
 import { DEFAULT_STYLE_DNA, RuntimeMotionCode, StyleDNA, TimelineSegment } from '../types/timeline';
 
+type PixabayTypeChoice = 'all' | 'photo' | 'illustration' | 'vector';
+
 interface RuntimeMotionInspectorProps {
   segment: TimelineSegment;
   style?: StyleDNA;
@@ -21,28 +23,52 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
     segment.words.slice(0, 4).map((w) => w.text).join(' ') ||
     'Animated motion illustration';
 
+  const initialImgType: PixabayTypeChoice =
+    segment.runtimeMotion?.mediaType === 'photo' ||
+    segment.runtimeMotion?.mediaType === 'illustration' ||
+    segment.runtimeMotion?.mediaType === 'vector'
+      ? segment.runtimeMotion.mediaType
+      : 'all';
+
   const [aiBrief, setAiBrief] = useState(defaultBrief);
-  const [imageQuery, setImageQuery] = useState(segment.runtimeMotion?.mediaQuery || '');
-  const [videoQuery, setVideoQuery] = useState('');
+  const [imageQuery, setImageQuery] = useState(
+    segment.runtimeMotion?.mediaType === 'video' ? '' : segment.runtimeMotion?.mediaQuery || ''
+  );
+  const [imageType, setImageType] = useState<PixabayTypeChoice>(initialImgType);
+  const [videoQuery, setVideoQuery] = useState(
+    segment.runtimeMotion?.mediaType === 'video' ? segment.runtimeMotion?.mediaQuery || '' : ''
+  );
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const uploadImgRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    const t: PixabayTypeChoice =
+      segment.runtimeMotion?.mediaType === 'photo' ||
+      segment.runtimeMotion?.mediaType === 'illustration' ||
+      segment.runtimeMotion?.mediaType === 'vector'
+        ? segment.runtimeMotion.mediaType
+        : 'all';
     setAiBrief(
       segment.runtimeMotion?.headline ||
         segment.runtimeMotion?.label ||
         segment.words.slice(0, 4).map((w) => w.text).join(' ') ||
         'Animated motion illustration'
     );
-    setImageQuery(segment.runtimeMotion?.mediaQuery || '');
-    setVideoQuery('');
+    setImageType(t);
+    setImageQuery(
+      segment.runtimeMotion?.mediaType === 'video' ? '' : segment.runtimeMotion?.mediaQuery || ''
+    );
+    setVideoQuery(
+      segment.runtimeMotion?.mediaType === 'video' ? segment.runtimeMotion?.mediaQuery || '' : ''
+    );
     setGenError(null);
   }, [
     segment.id,
     segment.runtimeMotion?.headline,
     segment.runtimeMotion?.label,
     segment.runtimeMotion?.mediaQuery,
+    segment.runtimeMotion?.mediaType,
   ]);
 
   const motion: RuntimeMotionCode =
@@ -83,6 +109,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
           segment,
           brief: aiBrief.trim(),
           imageQuery: imageQuery.trim() || undefined,
+          imageType,
           videoQuery: videoQuery.trim() || undefined,
           style,
         }),
@@ -161,7 +188,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
         </button>
       </div>
 
-      {/* Real AI Motion Graphics + Nano Banana Image + Open-Source B-Roll */}
+      {/* Real AI Motion Graphics + Pixabay Photos / Illustrations / Vectors + Video */}
       <form
         onSubmit={handleRegenerateMotion}
         className="rounded-2xl border border-[#5546FF]/35 bg-[#F4F2FF] p-3 space-y-2"
@@ -169,23 +196,41 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-[#5546FF]">
             <Sparkles className="h-3 w-3" />
-            AI Motion • Nano Banana • B-Roll
+            AI Motion • Pixabay Visuals &amp; Video
           </span>
           <span className="rounded-full bg-[#BFFF0A] border border-[#17143A] px-2 py-0.5 text-[9px] font-black text-[#17143A]">
-            Gemini + Banana
+            Pixabay HD
           </span>
         </div>
 
-        <div className="space-y-1">
-          <label className="flex items-center gap-1 text-[9px] font-extrabold uppercase text-[#6B645C]">
-            <ImageIcon className="h-2.5 w-2.5 text-[#5546FF]" />
-            Nano Banana AI Image Prompt (Optional)
-          </label>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-1">
+            <label className="flex items-center gap-1 text-[9px] font-extrabold uppercase text-[#6B645C]">
+              <ImageIcon className="h-2.5 w-2.5 text-[#5546FF]" />
+              Pixabay Visual Search
+            </label>
+            <div className="flex items-center gap-1">
+              {(['all', 'photo', 'illustration', 'vector'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setImageType(t)}
+                  className={`rounded-full px-1.5 py-0.5 text-[8px] font-black uppercase transition cursor-pointer ${
+                    imageType === t
+                      ? 'bg-[#17143A] text-[#BFFF0A]'
+                      : 'bg-white border border-[#17143A]/15 text-[#6B645C]'
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
           <input
             type="text"
             value={imageQuery}
             onChange={(e) => setImageQuery(e.target.value)}
-            placeholder="e.g. sleek golden coin, neon smartphone dashboard"
+            placeholder="e.g. rocket launch, startup workspace, coins icon"
             className="w-full rounded-xl border border-[#17143A]/15 bg-white/90 px-2.5 py-1.5 text-[11px] text-[#17143A] focus:border-[#5546FF] focus:outline-none"
           />
         </div>
@@ -193,13 +238,13 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
         <div className="space-y-1">
           <label className="flex items-center gap-1 text-[9px] font-extrabold uppercase text-[#6B645C]">
             <Film className="h-2.5 w-2.5 text-[#5546FF]" />
-            Open-Source Stock B-Roll Keyword (Optional)
+            Pixabay Stock Video B-Roll (Optional)
           </label>
           <input
             type="text"
             value={videoQuery}
             onChange={(e) => setVideoQuery(e.target.value)}
-            placeholder="e.g. ocean aerial, coffee pouring, neon cyber loop"
+            placeholder="e.g. ocean waves, city timelapse, tech circuit"
             className="w-full rounded-xl border border-[#17143A]/15 bg-white/90 px-2.5 py-1.5 text-[11px] text-[#17143A] focus:border-[#5546FF] focus:outline-none"
           />
         </div>
@@ -242,7 +287,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
             className="inline-flex items-center gap-1 rounded-lg border border-[#17143A]/20 bg-white px-2.5 py-1 text-[10px] font-bold text-[#17143A] hover:bg-[#BFFF0A] cursor-pointer"
           >
             <Upload className="h-3 w-3" />
-            {motion.imageUrl ? 'Swap Custom Photo' : 'Attach Photo'}
+            {motion.imageUrl ? 'Swap Custom Image' : 'Upload Own Image'}
           </button>
           <div className="flex items-center gap-2">
             {motion.imageUrl && (
@@ -283,12 +328,12 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
           <div className="flex flex-wrap gap-1 pt-0.5 text-[9px] font-bold">
             {motion.imageUrl && (
               <span className="rounded-full bg-[#FF7BCA]/25 border border-[#17143A]/20 px-2 py-0.5 text-[#17143A]">
-                Nano Banana Image Ready
+                Pixabay {motion.mediaType && motion.mediaType !== 'all' ? motion.mediaType : 'visual'} Ready
               </span>
             )}
             {motion.videoBrollUrl && (
               <span className="rounded-full bg-[#7FE3FF]/40 border border-[#17143A]/20 px-2 py-0.5 text-[#17143A]">
-                Open-Source Video Ready
+                Pixabay Video Ready
               </span>
             )}
           </div>

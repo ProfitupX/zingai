@@ -65,9 +65,9 @@ const PROCESS_CARDS = [
     num: '03',
     bg: '#7FE3FF',
     ink: '#17143A',
-    tag: 'Real AI Media',
-    title: 'NANO BANANA + MOTION + B-ROLL',
-    body: 'Creates custom AI motion graphics, Nano Banana imagery, runtime whip/burn transitions & open-source video cutaways matched to every beat.',
+    tag: 'Pixabay + AI',
+    title: 'PIXABAY + AI MOTION + B-ROLL',
+    body: 'Creates custom AI motion graphics paired with crisp Pixabay photos, illustrations, transparent vectors, runtime transitions & HD B-roll videos.',
     icon: Code2,
   },
   {
@@ -150,7 +150,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
 
             <p className="mx-auto lg:mx-0 max-w-xl text-sm sm:text-base text-white/90 font-medium leading-relaxed">
               Upload any <strong className="text-[#7FE3FF]">Reference Reel</strong> + up to 60s of raw talking footage. ZingAI cuts{' '}
-              <strong className="text-[#BFFF0A]">stutters, pauses &amp; retakes</strong>, clones exact captions, cut angles &amp; runtime transitions, adds Nano Banana visuals &amp; open-source B-roll/audio —{' '}
+              <strong className="text-[#BFFF0A]">stutters, pauses &amp; retakes</strong>, clones exact captions, cut angles &amp; runtime transitions, adds Pixabay photos, illustrations, vectors &amp; HD video —{' '}
               <strong className="text-[#BFFF0A]">100% real AI, zero templates</strong>!
             </p>
 
@@ -181,7 +181,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
                 <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Reference Video Cloning
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Nano Banana + AI Motion
+                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Pixabay Photos, Vectors &amp; Video
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#7FE3FF]" /> Free Preview Before Export

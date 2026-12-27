@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { formatTypedMediaQuery, PixabayImageType } from '../../server/pixabayMedia.js';
 import { generateRuntimeMotionScenesCore } from '../../server/serverlessDirector.js';
 import { DEFAULT_STYLE_DNA, StyleDNA, TimelineSegment } from '../../src/types/timeline.js';
 
@@ -14,10 +15,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const apiKey = process.env.GEMINI_API_KEY || '';
-    const { segment, brief, imageQuery, videoQuery, style } = (req.body || {}) as {
+    const { segment, brief, imageQuery, imageType, videoQuery, style } = (req.body || {}) as {
       segment?: TimelineSegment;
       brief?: string;
       imageQuery?: string;
+      imageType?: PixabayImageType;
       videoQuery?: string;
       style?: StyleDNA;
     };
@@ -29,6 +31,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const resolvedStyle = { ...DEFAULT_STYLE_DNA, ...(style || {}) };
     const nextImageQuery = typeof imageQuery === 'string' ? imageQuery.trim() : '';
+    const nextImageType: PixabayImageType = imageType || 'all';
     const nextVideoQuery = typeof videoQuery === 'string' ? videoQuery.trim() : '';
     const segClone: TimelineSegment = {
       ...segment,
@@ -42,6 +45,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         metricValue: segment.runtimeMotion?.metricValue,
         badgeText: segment.runtimeMotion?.badgeText,
         mediaQuery: nextImageQuery || nextVideoQuery || segment.runtimeMotion?.mediaQuery,
+        mediaType: nextVideoQuery
+          ? 'video'
+          : nextImageQuery
+            ? nextImageType
+            : segment.runtimeMotion?.mediaType,
         imageUrl: typeof imageQuery === 'string' ? undefined : segment.runtimeMotion?.imageUrl,
         videoBrollUrl:
           typeof videoQuery === 'string' || (typeof imageQuery === 'string' && imageQuery.trim())
@@ -62,7 +70,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const briefs = new Map<string, string>([[segClone.id, fallbackBrief]]);
     const imgQueries = new Map<string, string>();
     const vidQueries = new Map<string, string>();
-    if (nextImageQuery) imgQueries.set(segClone.id, nextImageQuery);
+    if (nextImageQuery) {
+      imgQueries.set(segClone.id, formatTypedMediaQuery(nextImageQuery, nextImageType));
+    }
     if (nextVideoQuery) vidQueries.set(segClone.id, nextVideoQuery);
 
     await generateRuntimeMotionScenesCore(

@@ -1,14 +1,26 @@
 /**
- * Single unified Gemini model configuration.
- * Uses ONE verified free-tier multimodal model across Reference extraction, ASR,
- * Director cut/angle planning, Runtime transitions/effects, and AI motion graphics,
- * plus Nano Banana strictly for AI image generation.
+ * Resilient multi-model Gemini configuration.
+ * Uses a fast, verified free-tier fallback chain instead of locking onto a single model,
+ * capping attempts cleanly at 3 healthy candidates so transient rate limits or 503s recover smoothly.
  */
-export const SINGLE_GEMINI_MODEL =
-  (process.env.GEMINI_MODEL || '').trim() || 'gemini-3-flash-preview';
+export const DEFAULT_GEMINI_MODEL_CHAIN = [
+  'gemini-3-flash-preview',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+] as const;
 
-export const NANO_BANANA_IMAGE_MODEL =
-  (process.env.GEMINI_IMAGE_MODEL || '').trim() || 'gemini-nano-banana-2.1';
+export function getGeminiModelChain(preferredModel?: string): string[] {
+  const envPrimary = (process.env.GEMINI_MODEL || '').trim();
+  const raw = [
+    preferredModel?.trim(),
+    envPrimary,
+    ...DEFAULT_GEMINI_MODEL_CHAIN,
+  ].filter((m): m is string => Boolean(m));
+
+  return raw.filter((m, idx, arr) => arr.indexOf(m) === idx).slice(0, 3);
+}
+
+export const PRIMARY_GEMINI_MODEL = getGeminiModelChain()[0] || 'gemini-3-flash-preview';
 
 export function parseGeminiJson(rawText: string): any {
   const cleaned = rawText
@@ -20,68 +32,77 @@ export function parseGeminiJson(rawText: string): any {
 }
 
 /**
- * Calls the single configured Gemini model with clean transient-error retry only
- * (never hops across multiple free-tier models or burns extra quota slots).
+ * Calls Gemini with multi-model fallback across healthy free-tier candidates
+ * and strips incompatible thinkingConfig automatically on 400.
  */
-export async function callSingleGeminiModel(
+export async function callGeminiWithFallback(
   apiKey: string,
   bodyObj: any,
-  timeoutMs = 24000
+  timeoutMs = 24000,
+  preferredModel?: string
 ): Promise<any> {
-  const model = SINGLE_GEMINI_MODEL;
-  let requestBody = bodyObj;
+  const modelsToTry = getGeminiModelChain(preferredModel);
   let lastError = '';
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let response: Response;
-    try {
-      response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: 'POST',
-          signal: AbortSignal.timeout(timeoutMs),
-          headers: {
-            'Content-Type': 'application/json',
-            'X-goog-api-key': apiKey,
-          },
-          body: JSON.stringify(requestBody),
-        }
-      );
-    } catch (err) {
-      lastError = `Request error on ${model}: ${(err as Error).message}`;
-      if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 700));
+  for (const model of modelsToTry) {
+    let requestBody = bodyObj;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let response: Response;
+      try {
+        response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: 'POST',
+            signal: AbortSignal.timeout(timeoutMs),
+            headers: {
+              'Content-Type': 'application/json',
+              'X-goog-api-key': apiKey,
+            },
+            body: JSON.stringify(requestBody),
+          }
+        );
+      } catch (err) {
+        lastError = `Request error on ${model}: ${(err as Error).message}`;
+        break;
+      }
+
+      if (response.ok) {
+        return response.json();
+      }
+
+      const errText = await response.text();
+      lastError = `Gemini API error (${response.status} on ${model}): ${errText}`;
+
+      if (
+        attempt === 0 &&
+        response.status === 400 &&
+        /thinking/i.test(errText) &&
+        requestBody?.generationConfig?.thinkingConfig
+      ) {
+        const cloned = JSON.parse(JSON.stringify(requestBody));
+        delete cloned.generationConfig.thinkingConfig;
+        requestBody = cloned;
         continue;
       }
+
+      const shouldTryNextModel =
+        response.status === 403 ||
+        response.status === 404 ||
+        response.status === 429 ||
+        response.status === 500 ||
+        response.status === 503 ||
+        (response.status === 400 &&
+          /free tier|not available|not supported|permission|quota|billing/i.test(errText));
+
+      if (!shouldTryNextModel) {
+        throw new Error(lastError);
+      }
+
+      await new Promise((r) => setTimeout(r, 350));
       break;
     }
-
-    if (response.ok) {
-      return response.json();
-    }
-
-    const errText = await response.text();
-    lastError = `Gemini API error (${response.status} on ${model}): ${errText}`;
-
-    if (
-      attempt === 0 &&
-      response.status === 400 &&
-      /thinking/i.test(errText) &&
-      requestBody?.generationConfig?.thinkingConfig
-    ) {
-      const cloned = JSON.parse(JSON.stringify(requestBody));
-      delete cloned.generationConfig.thinkingConfig;
-      requestBody = cloned;
-      continue;
-    }
-
-    if ((response.status === 429 || response.status === 503 || response.status === 500) && attempt === 0) {
-      await new Promise((r) => setTimeout(r, 950));
-      continue;
-    }
-
-    throw new Error(lastError);
   }
 
-  throw new Error(lastError);
+  throw new Error(lastError || 'All Gemini fallback models failed');
 }

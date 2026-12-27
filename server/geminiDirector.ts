@@ -8,11 +8,11 @@ import {
   TimelineSegment,
 } from '../src/types/timeline';
 import { composeCustomBgm } from './customAudioSynth';
-import { callSingleGeminiModel } from './geminiConfig';
+import { callGeminiWithFallback } from './geminiConfig';
 import { extractSpeechWindowsFromWav, SilenceGap } from './mediaProcessor';
 import {
-  fetchNanoBananaMotionImageAsset,
   fetchOpenSourceBrollVideoAsset,
+  fetchPixabayMotionImageAsset,
   fetchRealBgmAsset,
   fetchRealSfxAsset,
 } from './realMediaFetcher';
@@ -23,12 +23,12 @@ import {
 
 export async function callGeminiWithRetry(
   apiKey: string,
-  _primaryModel: string,
+  primaryModel: string,
   bodyObj: any,
   _fallbackChain?: string[],
   timeoutMs = 24000
 ): Promise<any> {
-  return callSingleGeminiModel(apiKey, bodyObj, timeoutMs);
+  return callGeminiWithFallback(apiKey, bodyObj, timeoutMs, primaryModel);
 }
 
 interface GeminiDirectorInput {
@@ -62,17 +62,10 @@ export async function generateRuntimeMotionScenes(
     style,
     imageQueries,
     videoQueries,
-    async (prompt, mode, spokenContext) =>
-      fetchNanoBananaMotionImageAsset({
-        prompt,
-        spokenContext,
-        aspectRatio: mode === 'fullscreen' ? '9:16' : '1:1',
-        paletteColors: {
-          bg: style.cardBgColor,
-          primary: style.primaryAccent,
-          secondary: style.secondaryAccent,
-        },
-        colorGrade: style.runtimeEffectRecipe?.colorGrade,
+    async (prompt, _mode, _spokenContext, segId) =>
+      fetchPixabayMotionImageAsset({
+        query: prompt,
+        seed: segId,
       }),
     async (videoQuery, seed) => fetchOpenSourceBrollVideoAsset(videoQuery, seed)
   );

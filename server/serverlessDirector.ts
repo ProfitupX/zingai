@@ -18,20 +18,27 @@ import {
   TransitionType,
   WordStyle,
 } from '../src/types/timeline.js';
-import { callSingleGeminiModel, parseGeminiJson } from './geminiConfig.js';
-import { generateNanoBananaImage } from './nanoBanana.js';
-import { resolveOpenSourceVideoAsset } from './openSourceMedia.js';
+import {
+  callGeminiWithFallback,
+  parseGeminiJson,
+} from './geminiConfig.js';
+import {
+  fetchPixabayInlineDataUrl,
+  parseTypedMediaQuery,
+  PixabayImageType,
+  resolvePixabayVideoAsset,
+} from './pixabayMedia.js';
 
 export { parseGeminiJson };
 
 export async function callGeminiWithRetry(
   apiKey: string,
-  _primaryModel: string,
+  primaryModel: string,
   bodyObj: any,
   _fallbackChain?: string[],
   timeoutMs = 24000
 ): Promise<any> {
-  return callSingleGeminiModel(apiKey, bodyObj, timeoutMs);
+  return callGeminiWithFallback(apiKey, bodyObj, timeoutMs, primaryModel);
 }
 
 export interface SilenceGap {
@@ -186,7 +193,7 @@ const STAGE1B_DIRECTOR_SCHEMA = {
           motionMode: { type: 'STRING', enum: ['fullscreen', 'split_pip', 'overlay'] },
           assetType: {
             type: 'STRING',
-            enum: ['ai_motion', 'nano_banana_image', 'open_source_video'],
+            enum: ['ai_motion', 'pixabay_photo', 'pixabay_illustration', 'pixabay_vector', 'pixabay_video'],
           },
           motionLabel: { type: 'STRING' },
           headline: { type: 'STRING' },
@@ -488,9 +495,11 @@ function buildStage1DirectorPrompt(
 - Pick **${style.highlightFrequency === 'high' ? '4 to 6' : '3 to 5'}** high-impact beats (1.5s to 2.5s each) for type="motion_highlight".
 - Framing follows Reference layout ("${style.layoutMode}"): ${style.layoutMode === 'fullscreen_aroll' ? 'prefer "overlay" or full-bleed "fullscreen" cutaways' : 'prefer "split_pip" keeping speaker framed cleanly below, plus 1-2 dramatic "fullscreen" cutaways'}.
 - Per "motion_highlight" beat, pick the most fitting "assetType":
-  * "nano_banana_image" + rich editorial "imageQuery" prompt (up to 2 key beats) for custom Nano Banana AI artwork when a vivid scene/object/concept illustration upgrades that sentence!
-  * "open_source_video" + 2-3 clean visual nouns in "videoQuery" (1-2 beats) when motion background B-roll matches best (e.g., "ocean waves", "city night", "tech cyber grid", "smoke atmosphere", "coffee morning").
-  * "ai_motion" (no photo/video query) when pure animated AI vector illustrations, progress rings, or charts fit sharply!
+  * "pixabay_photo" + clean 2-3 keyword nouns in "imageQuery" for crisp real-world Pixabay photography (e.g. "modern coffee desk", "smartphone laptop", "city skyline sunset").
+  * "pixabay_illustration" + 2-3 clean concept keywords in "imageQuery" for stylized digital artwork/illustrations (e.g. "startup rocket launch", "brain ideas lightbulb", "financial growth chart").
+  * "pixabay_vector" + 2-3 clean minimal icon/graphic keywords in "imageQuery" for transparent vector graphics & icons (e.g. "money gold coin", "check target arrow", "analytics icon").
+  * "pixabay_video" + 2-3 clean motion nouns in "videoQuery" (1-2 beats) when moving Pixabay video B-roll fits best (e.g. "ocean waves", "city night traffic", "typing laptop", "neon abstract loop").
+  * "ai_motion" (no photo/video query) when pure bespoke animated AI vector charts, progress rings, or typographic graphics fit sharply!
 - STRICT ZERO FAKE METRICS: Only set "metricValue" when a number is spoken aloud in that sentence.`;
 
   const transitionGuidance = `RUNTIME TRANSITIONS, EFFECTS & CAMERA ANGLES (CREATE ON THE SPOT MATCHING REFERENCE):
@@ -765,6 +774,21 @@ export function buildContiguousTimelineFromWords(
     const rotateDegFrom = clampAngle(seg.rotateDegFrom, -2.2, 2.2, 0);
     const rotateDegTo = clampAngle(seg.rotateDegTo, -2.2, 2.2, 0);
 
+    const imgTypeFromAsset: PixabayImageType =
+      seg.assetType === 'pixabay_vector'
+        ? 'vector'
+        : seg.assetType === 'pixabay_illustration'
+          ? 'illustration'
+          : seg.assetType === 'pixabay_photo'
+            ? 'photo'
+            : 'all';
+    const isVideoBeat =
+      seg.assetType === 'pixabay_video' ||
+      seg.assetType === 'open_source_video' ||
+      (!seg.imageQuery && typeof seg.videoQuery === 'string' && seg.videoQuery.trim().length > 0);
+    const cleanImgQ = typeof seg.imageQuery === 'string' ? seg.imageQuery.trim() : '';
+    const cleanVidQ = typeof seg.videoQuery === 'string' ? seg.videoQuery.trim() : '';
+
     if (wantsMotion && segDur > MAX_MOTION_DURATION_SEC + 0.25) {
       const maxSplitTime = start + 2.3;
       let splitPos = enrichedWords.findIndex((w, wIdx) => wIdx >= 1 && w.startSec >= maxSplitTime);
@@ -786,14 +810,13 @@ export function buildContiguousTimelineFromWords(
           ? seg.motionBrief.trim()
           : seg.motionLabel || headWords.map((w) => w.text).join(' ')
       );
-      if (
-        (seg.assetType === 'open_source_video' || !seg.imageQuery) &&
-        typeof seg.videoQuery === 'string' &&
-        seg.videoQuery.trim()
-      ) {
-        videoQueries.set(headId, seg.videoQuery.trim());
-      } else if (typeof seg.imageQuery === 'string' && seg.imageQuery.trim()) {
-        imageQueries.set(headId, seg.imageQuery.trim());
+      if (isVideoBeat && cleanVidQ) {
+        videoQueries.set(headId, cleanVidQ);
+      } else if (cleanImgQ) {
+        imageQueries.set(
+          headId,
+          imgTypeFromAsset === 'all' ? cleanImgQ : `${imgTypeFromAsset}:${cleanImgQ}`
+        );
       }
       if (typeof seg.sfxQuery === 'string' && seg.sfxQuery.trim()) {
         sfxQueries.set(headId, seg.sfxQuery.trim());
@@ -835,12 +858,8 @@ export function buildContiguousTimelineFromWords(
             (typeof seg.metricValue === 'string' && seg.metricValue.trim()) ||
             extractSpokenMetricToken(headWords.map((w) => w.text).join(' ')),
           badgeText: typeof seg.badgeText === 'string' ? seg.badgeText.trim() : undefined,
-          mediaQuery:
-            seg.assetType !== 'open_source_video' &&
-            typeof seg.imageQuery === 'string' &&
-            seg.imageQuery.trim()
-              ? seg.imageQuery.trim()
-              : undefined,
+          mediaQuery: isVideoBeat ? cleanVidQ || undefined : cleanImgQ || undefined,
+          mediaType: isVideoBeat && cleanVidQ ? 'video' : cleanImgQ ? imgTypeFromAsset : undefined,
         },
       });
 
@@ -873,14 +892,13 @@ export function buildContiguousTimelineFromWords(
             ? seg.motionBrief.trim()
             : seg.motionLabel || enrichedWords.map((w) => w.text).join(' ')
         );
-        if (
-          (seg.assetType === 'open_source_video' || !seg.imageQuery) &&
-          typeof seg.videoQuery === 'string' &&
-          seg.videoQuery.trim()
-        ) {
-          videoQueries.set(id, seg.videoQuery.trim());
-        } else if (typeof seg.imageQuery === 'string' && seg.imageQuery.trim()) {
-          imageQueries.set(id, seg.imageQuery.trim());
+        if (isVideoBeat && cleanVidQ) {
+          videoQueries.set(id, cleanVidQ);
+        } else if (cleanImgQ) {
+          imageQueries.set(
+            id,
+            imgTypeFromAsset === 'all' ? cleanImgQ : `${imgTypeFromAsset}:${cleanImgQ}`
+          );
         }
       }
       if (typeof seg.sfxQuery === 'string' && seg.sfxQuery.trim()) {
@@ -923,12 +941,8 @@ export function buildContiguousTimelineFromWords(
                 (typeof seg.metricValue === 'string' && seg.metricValue.trim()) ||
                 extractSpokenMetricToken(enrichedWords.map((w) => w.text).join(' ')),
               badgeText: typeof seg.badgeText === 'string' ? seg.badgeText.trim() : undefined,
-              mediaQuery:
-                seg.assetType !== 'open_source_video' &&
-                typeof seg.imageQuery === 'string' &&
-                seg.imageQuery.trim()
-                  ? seg.imageQuery.trim()
-                  : undefined,
+              mediaQuery: isVideoBeat ? cleanVidQ || undefined : cleanImgQ || undefined,
+              mediaType: isVideoBeat && cleanVidQ ? 'video' : cleanImgQ ? imgTypeFromAsset : undefined,
             }
           : undefined,
       });
@@ -1177,7 +1191,7 @@ export function buildContiguousTimelineFromWords(
 }
 
 /**
- * Generates bespoke runtime AI motion graphics + Nano Banana AI imagery + Open-Source B-roll video.
+ * Generates bespoke runtime AI motion graphics + Pixabay photos/illustrations/vectors/videos.
  */
 export async function generateRuntimeMotionScenesCore(
   apiKey: string,
@@ -1186,12 +1200,13 @@ export async function generateRuntimeMotionScenesCore(
   style: StyleDNA,
   imageQueries: Map<string, string> = new Map(),
   videoQueries: Map<string, string> = new Map(),
-  nanoBananaResolver?: (
+  pixabayImageResolver?: (
     prompt: string,
     mode: 'fullscreen' | 'split_pip' | 'overlay',
-    spokenContext: string
+    spokenContext: string,
+    segId: string
   ) => Promise<{ url: string; query: string } | null>,
-  openVideoResolver?: (
+  videoResolver?: (
     query: string,
     seed: string
   ) => Promise<{ url: string; query: string } | null>
@@ -1199,13 +1214,14 @@ export async function generateRuntimeMotionScenesCore(
   const motionSegs = segments.filter((s) => s.type === 'motion_highlight');
   if (motionSegs.length === 0) return;
 
-  // 1. Resolve Nano Banana AI images (strictly Nano Banana — no fallback templates/scraping)
+  // 1. Resolve Pixabay photos/illustrations/vectors & Pixabay B-roll videos
   const resolvedImages = new Map<string, string>();
   const resolvedVideos = new Map<string, string>();
 
   const imageJobs: Array<{
     segId: string;
     prompt: string;
+    imageType: PixabayImageType;
     mode: 'fullscreen' | 'split_pip' | 'overlay';
     spokenContext: string;
   }> = [];
@@ -1226,55 +1242,54 @@ export async function generateRuntimeMotionScenesCore(
     const imgQ = (imageQueries.get(seg.id) || '').trim();
     const vidQ = (videoQueries.get(seg.id) || '').trim();
     const explicitQ = (rm?.mediaQuery || '').trim();
-    const spokenContext = seg.words.map((w) => w.text).join(' ').trim() || rm?.headline || rm?.label || '';
+    const spokenContext =
+      seg.words.map((w) => w.text).join(' ').trim() || rm?.headline || rm?.label || '';
 
-    if (vidQ) {
-      videoJobs.push({ segId: seg.id, query: vidQ });
-    } else if ((imgQ || explicitQ) && imageJobs.length < 3) {
+    if (vidQ || (explicitQ && rm?.mediaType === 'video' && !imgQ)) {
+      videoJobs.push({ segId: seg.id, query: vidQ || explicitQ });
+    } else if ((imgQ || explicitQ) && imageJobs.length < 4) {
+      const explicitType: PixabayImageType =
+        rm?.mediaType === 'photo' || rm?.mediaType === 'illustration' || rm?.mediaType === 'vector'
+          ? rm.mediaType
+          : 'all';
+      const parsed = parseTypedMediaQuery(imgQ || explicitQ, explicitType);
       imageJobs.push({
         segId: seg.id,
-        prompt: imgQ || explicitQ,
+        prompt: parsed.query,
+        imageType: parsed.imageType,
         mode: rm?.mode || 'split_pip',
         spokenContext,
       });
     }
   }
 
-  // Run Nano Banana image gen & Open-Source Video lookup concurrently!
-  const imgPromises =
-    apiKey && imageJobs.length > 0
-      ? imageJobs.map(async (job) => {
-          if (nanoBananaResolver) {
-            const res = await nanoBananaResolver(job.prompt, job.mode, job.spokenContext);
-            if (res?.url) resolvedImages.set(job.segId, res.url);
-            return;
-          }
-          const res = await generateNanoBananaImage({
-            apiKey,
-            subjectPrompt: job.prompt,
-            spokenContext: job.spokenContext,
-            aspectRatio: job.mode === 'fullscreen' ? '9:16' : '1:1',
-            paletteColors: {
-              bg: style.cardBgColor,
-              primary: style.primaryAccent,
-              secondary: style.secondaryAccent,
-            },
-            colorGrade: style.runtimeEffectRecipe?.colorGrade,
-          });
-          if (res?.dataUrl) {
-            resolvedImages.set(job.segId, res.dataUrl);
-          }
-        })
-      : [];
+  // Run Pixabay visuals & Pixabay B-roll video lookups concurrently
+  const imgPromises = imageJobs.map(async (job, idx) => {
+    try {
+      if (pixabayImageResolver) {
+        const typedQ =
+          job.imageType === 'all' ? job.prompt : `${job.imageType}:${job.prompt}`;
+        const res = await pixabayImageResolver(typedQ, job.mode, job.spokenContext, `${job.segId}_${idx}`);
+        if (res?.url) resolvedImages.set(job.segId, res.url);
+        return;
+      }
+      const res = await fetchPixabayInlineDataUrl(job.prompt, job.imageType, `${job.segId}_${idx}`);
+      if (res?.dataUrl) {
+        resolvedImages.set(job.segId, res.dataUrl);
+      }
+    } catch {
+      // Fall back smoothly to AI vector motion if Pixabay lookup has transient failure
+    }
+  });
 
   const vidPromises = videoJobs.map(async (job, idx) => {
     try {
-      if (openVideoResolver) {
-        const res = await openVideoResolver(job.query, `${job.segId}_${idx}`);
+      if (videoResolver) {
+        const res = await videoResolver(job.query, `${job.segId}_${idx}`);
         if (res?.url) resolvedVideos.set(job.segId, res.url);
         return;
       }
-      const res = await resolveOpenSourceVideoAsset(job.query, `${job.segId}_${idx}`, 3_900_000);
+      const res = await resolvePixabayVideoAsset(job.query, `${job.segId}_${idx}`, 3_900_000);
       if (res?.url) {
         resolvedVideos.set(
           job.segId,
@@ -1282,12 +1297,11 @@ export async function generateRuntimeMotionScenesCore(
         );
       }
     } catch {
-      // Fall back cleanly to AI vector scene if open video lookup fails
+      // Fall back cleanly to AI vector scene if video lookup fails
     }
   });
 
-  // Note: await imgPromises WITHOUT swallowing Nano Banana billing/quota errors so user gets honest feedback
-  await Promise.all([Promise.all(imgPromises), Promise.all(vidPromises)]);
+  await Promise.all([...imgPromises, ...vidPromises]);
 
   const sceneRequests = motionSegs.slice(0, 6).map((seg) => {
     const rm = seg.runtimeMotion;
@@ -1308,8 +1322,8 @@ export async function generateRuntimeMotionScenesCore(
         briefs.get(seg.id) ||
         rm?.label ||
         'Bespoke runtime AI motion graphic matched to reference video aesthetic',
-      hasNanoBananaImage: Boolean(primaryImg),
-      hasOpenSourceVideo: Boolean(brollVid),
+      hasPixabayVisual: Boolean(primaryImg),
+      hasPixabayVideo: Boolean(brollVid),
     };
   });
 
@@ -1335,12 +1349,12 @@ DESIGN RULES PER SCENE:
    - Write distinctive custom SVG "pathD" illustrations in a 0..100 x 0..100 coordinate space tailored to each sentence's exact meaning (rocket, brain circuit, flame, crown, shield, clock, sparkle burst, waveform, coin stack, mountain peak, lightning, compass, lens).
    - Animate smoothly using "draw_stroke", "float_y", "pulse_scale", "spin_slow", or "grow_up".
 2. Composition Without Collisions:
-   - When BOTH "hasNanoBananaImage": false AND "hasOpenSourceVideo": false -> place a centerpiece hero visual in "center_hero" ("svg_path", "chart_bars", "trend_line", "progress_ring", or "checklist_pills") plus 1-2 corner accents ("top_left_accent", "top_right_accent", "left_wing", "right_wing").
-   - When "hasNanoBananaImage": true OR "hasOpenSourceVideo": true -> keep the center clean ("photoLayout": "floating_card" or "tilted_badge") and place ONLY 1-2 surrounding decorative vector accents in corner/wing slots!
+   - When BOTH "hasPixabayVisual": false AND "hasPixabayVideo": false -> place a centerpiece hero visual in "center_hero" ("svg_path", "chart_bars", "trend_line", "progress_ring", or "checklist_pills") plus 1-2 corner accents ("top_left_accent", "top_right_accent", "left_wing", "right_wing").
+   - When "hasPixabayVisual": true OR "hasPixabayVideo": true -> keep the center clean ("photoLayout": "floating_card" or "tilted_badge") and place ONLY 1-2 surrounding decorative vector accents in corner/wing slots!
    - Never reuse the same "slot" inside one scene.
 3. ZERO FAKE NUMBERS: NEVER invent fake metrics like "10X" or "100%". Only include numbers in "kickerBadge" or "centerLabel" when "spokenMetric" is present.`;
 
-      const json = await callSingleGeminiModel(
+      const json = await callGeminiWithFallback(
         apiKey,
         {
           contents: [{ parts: [{ text: prompt }] }],
@@ -1431,6 +1445,7 @@ DESIGN RULES PER SCENE:
               subline: aiScene.subline,
               metricValue: target.runtimeMotion?.metricValue,
               mediaQuery: target.runtimeMotion?.mediaQuery,
+              mediaType: target.runtimeMotion?.mediaType,
               imageUrl: nbImgUrl || target.runtimeMotion?.imageUrl,
               videoBrollUrl: osVidUrl || target.runtimeMotion?.videoBrollUrl,
               bgColor: aiScene.bgColor,
@@ -1453,22 +1468,28 @@ DESIGN RULES PER SCENE:
       const nbImg = resolvedImages.get(seg.id) || seg.runtimeMotion?.imageUrl || null;
       const osVid = resolvedVideos.get(seg.id) || seg.runtimeMotion?.videoBrollUrl || null;
       const spokenFull = seg.words.map((w) => w.text).join(' ');
-      seg.runtimeMotion = buildStyledVectorFallback({
-        label:
-          seg.runtimeMotion?.label ||
-          seg.runtimeMotion?.headline ||
-          seg.words.slice(0, 3).map((w) => w.text).join(' ') ||
-          'Key Insight',
-        spokenText: spokenFull,
-        mode:
-          seg.runtimeMotion?.mode ||
-          (style.layoutMode === 'fullscreen_aroll' ? 'fullscreen' : 'split_pip'),
-        style,
-        variantSeed: i,
-        photoDataUrl: nbImg,
-        videoBrollUrl: osVid,
-        metricValue: seg.runtimeMotion?.metricValue || extractSpokenMetricToken(spokenFull),
-      });
+      const prevQuery = seg.runtimeMotion?.mediaQuery;
+      const prevType = seg.runtimeMotion?.mediaType;
+      seg.runtimeMotion = {
+        ...buildStyledVectorFallback({
+          label:
+            seg.runtimeMotion?.label ||
+            seg.runtimeMotion?.headline ||
+            seg.words.slice(0, 3).map((w) => w.text).join(' ') ||
+            'Key Insight',
+          spokenText: spokenFull,
+          mode:
+            seg.runtimeMotion?.mode ||
+            (style.layoutMode === 'fullscreen_aroll' ? 'fullscreen' : 'split_pip'),
+          style,
+          variantSeed: i,
+          photoDataUrl: nbImg,
+          videoBrollUrl: osVid,
+          metricValue: seg.runtimeMotion?.metricValue || extractSpokenMetricToken(spokenFull),
+        }),
+        mediaQuery: prevQuery,
+        mediaType: prevType,
+      };
     }
   }
 }
@@ -1499,7 +1520,7 @@ export async function generateCaptionsTimelineFromAudio(
     input.speechWindows
   );
 
-  const asrJson = await callSingleGeminiModel(apiKey, {
+  const asrJson = await callGeminiWithFallback(apiKey, {
     contents: [
       {
         parts: [
@@ -1547,7 +1568,7 @@ export async function generateCaptionsTimelineFromAudio(
         resolvedStyle,
         input.speechWindows
       );
-      const directorJson = await callSingleGeminiModel(apiKey, {
+      const directorJson = await callGeminiWithFallback(apiKey, {
         contents: [{ parts: [{ text: directorPrompt }] }],
         generationConfig: {
           temperature: 0.35,

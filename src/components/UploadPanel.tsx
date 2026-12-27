@@ -54,9 +54,9 @@ interface UploadPanelProps {
 
 const VISUAL_MIX_LABELS: Record<NonNullable<StyleDNA['referenceVisualMix']>, string> = {
   motion_heavy: 'AI Motion Heavy',
-  image_heavy: 'Nano Banana Visuals',
-  video_heavy: 'Open-Source B-Roll',
-  balanced_mix: 'Balanced AI + B-Roll',
+  image_heavy: 'Pixabay Photos & Vectors',
+  video_heavy: 'Pixabay Video B-Roll',
+  balanced_mix: 'Balanced AI + Pixabay',
 };
 
 export const UploadPanel: React.FC<UploadPanelProps> = ({
@@ -374,7 +374,7 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
           {!hasReferenceStyle
             ? 'Click here to upload a Reference Reel first so AI knows your exact style.'
             : isAnalyzing
-              ? 'Applying reference cuts, Nano Banana AI visuals & open-source audio...'
+              ? 'Applying reference cuts, Pixabay photos/vectors/video & open-source audio...'
               : 'Raw pauses & stutters trimmed first, then edited to match your Reference Reel.'}
         </p>
 
