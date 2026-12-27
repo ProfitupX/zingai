@@ -43,7 +43,42 @@ export type TransitionType =
   | 'accent_wipe'
   | 'slide_up_card'
   | 'zoom_burst'
-  | 'glitch_cut';
+  | 'glitch_cut'
+  | 'whip_pan_blur'
+  | 'iris_wipe'
+  | 'film_burn_sweep'
+  | 'chromatic_shift'
+  | 'shutter_blink';
+
+export interface RuntimeTransitionSpec {
+  kind: TransitionType;
+  durationFrames: number;
+  direction?: 'left' | 'right' | 'up' | 'down' | 'in' | 'out';
+  primaryColor?: string;
+  secondaryColor?: string;
+  intensity?: number;
+  blurPx?: number;
+  chromaticOffsetPx?: number;
+  label?: string;
+}
+
+export type ColorGradeProfile =
+  | 'neutral'
+  | 'warm_film'
+  | 'teal_orange'
+  | 'high_contrast'
+  | 'moody_dark'
+  | 'vibrant_pop'
+  | 'neon_cyber';
+
+export interface RuntimeVisualEffectSpec {
+  colorGrade?: ColorGradeProfile;
+  vignetteStrength?: number;
+  contrastBoost?: number;
+  saturationBoost?: number;
+  grainAmount?: number;
+  edgeGlowColor?: string;
+}
 
 export interface CustomSfxSpec {
   kind: 'noise_sweep' | 'tone_pop' | 'chime_chord' | 'sub_impact' | 'glitch_burst';
@@ -169,7 +204,13 @@ export interface TimelineSegment {
   zoomTo?: number;
   panXFrom?: number;
   panXTo?: number;
+  panYFrom?: number;
+  panYTo?: number;
+  rotateDegFrom?: number;
+  rotateDegTo?: number;
   transitionIn: TransitionType;
+  runtimeTransition?: RuntimeTransitionSpec;
+  runtimeEffect?: RuntimeVisualEffectSpec;
   customSfxSpec?: CustomSfxSpec;
   customSfxUrl?: string;
   words: CaptionWord[];
@@ -224,6 +265,12 @@ export interface StyleDNA {
   sfxEnabled: boolean;
   sfxVolume: number;
   referenceBgmUrl?: string;
+  bgmMoodHint?: string;
+  sfxMoodHint?: string;
+  cameraAnglesProfile?: string[];
+  runtimeTransitionRecipe?: RuntimeTransitionSpec;
+  runtimeEffectRecipe?: RuntimeVisualEffectSpec;
+  referenceVisualMix?: 'motion_heavy' | 'image_heavy' | 'video_heavy' | 'balanced_mix';
   referenceClone?: ReferenceCloneConfig;
 }
 
@@ -252,30 +299,49 @@ export interface ReelProject {
 }
 
 export const DEFAULT_STYLE_DNA: StyleDNA = {
-  id: 'default_editorial',
-  presetName: 'Afterglow Editorial',
-  referenceSummary: 'Bold tight display + purple highlight pills, snappy 1.8s motion highlights & punch zooms.',
-  layoutMode: 'split_pip_bottom',
+  id: 'reference_pending',
+  presetName: 'Reference AI Style',
+  referenceSummary: 'Upload any reference reel to clone its exact captions, cut angles, transitions, effects & visuals.',
+  layoutMode: 'fullscreen_aroll',
   captionFontPair: 'editorial_bold',
   captionAnimation: 'spring_pop',
   captionXPct: 50,
-  captionYPct: 62,
+  captionYPct: 64,
   captionAlign: 'center',
   wordsPerBeat: 2,
   captionCase: 'natural',
   captionFontSizePx: 56,
   captionTextColor: '#FFFFFF',
   primaryAccent: '#6B2CF5',
-  secondaryAccent: '#FA4CA5',
+  secondaryAccent: '#BFFF0A',
   highlightTextColor: '#FFFFFF',
-  cardBgColor: '#F7F1EB',
-  cardTextColor: '#121114',
-  avgShotLengthSec: 2.6,
-  zoomIntensity: 1.04,
+  cardBgColor: '#17143A',
+  cardTextColor: '#FFFFFF',
+  avgShotLengthSec: 2.2,
+  zoomIntensity: 1.07,
   highlightFrequency: 'balanced',
-  preferredTransition: 'none',
+  preferredTransition: 'light_sweep',
   bgmEnabled: true,
-  bgmVolume: 0.09,
-  sfxEnabled: false,
-  sfxVolume: 0,
+  bgmVolume: 0.1,
+  sfxEnabled: true,
+  sfxVolume: 0.28,
+  bgmMoodHint: 'modern energetic electronic creator beat',
+  sfxMoodHint: 'whoosh transition pop',
+  cameraAnglesProfile: ['punch_center', 'pull_wide', 'pan_left_drift', 'pan_right_drift'],
+  runtimeTransitionRecipe: {
+    kind: 'whip_pan_blur',
+    durationFrames: 7,
+    direction: 'right',
+    primaryColor: '#6B2CF5',
+    secondaryColor: '#BFFF0A',
+    intensity: 0.65,
+    blurPx: 14,
+  },
+  runtimeEffectRecipe: {
+    colorGrade: 'neutral',
+    vignetteStrength: 0.22,
+    contrastBoost: 1.06,
+    saturationBoost: 1.08,
+  },
+  referenceVisualMix: 'balanced_mix',
 };

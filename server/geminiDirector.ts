@@ -8,18 +8,28 @@ import {
   TimelineSegment,
 } from '../src/types/timeline';
 import { composeCustomBgm } from './customAudioSynth';
+import { callSingleGeminiModel } from './geminiConfig';
 import { extractSpeechWindowsFromWav, SilenceGap } from './mediaProcessor';
 import {
-  fetchMotionGraphicPhotoAsset,
+  fetchNanoBananaMotionImageAsset,
+  fetchOpenSourceBrollVideoAsset,
   fetchRealBgmAsset,
+  fetchRealSfxAsset,
 } from './realMediaFetcher';
 import {
-  callGeminiWithRetry,
   generateCaptionsTimelineFromAudio,
   generateRuntimeMotionScenesCore,
 } from './serverlessDirector';
 
-export { callGeminiWithRetry };
+export async function callGeminiWithRetry(
+  apiKey: string,
+  _primaryModel: string,
+  bodyObj: any,
+  _fallbackChain?: string[],
+  timeoutMs = 24000
+): Promise<any> {
+  return callSingleGeminiModel(apiKey, bodyObj, timeoutMs);
+}
 
 interface GeminiDirectorInput {
   projectId: string;
@@ -42,7 +52,8 @@ export async function generateRuntimeMotionScenes(
   segments: TimelineSegment[],
   briefs: Map<string, string>,
   style: StyleDNA,
-  imageQueries: Map<string, string> = new Map()
+  imageQueries: Map<string, string> = new Map(),
+  videoQueries: Map<string, string> = new Map()
 ): Promise<void> {
   return generateRuntimeMotionScenesCore(
     apiKey,
@@ -50,7 +61,20 @@ export async function generateRuntimeMotionScenes(
     briefs,
     style,
     imageQueries,
-    (q) => fetchMotionGraphicPhotoAsset(q)
+    videoQueries,
+    async (prompt, mode, spokenContext) =>
+      fetchNanoBananaMotionImageAsset({
+        prompt,
+        spokenContext,
+        aspectRatio: mode === 'fullscreen' ? '9:16' : '1:1',
+        paletteColors: {
+          bg: style.cardBgColor,
+          primary: style.primaryAccent,
+          secondary: style.secondaryAccent,
+        },
+        colorGrade: style.runtimeEffectRecipe?.colorGrade,
+      }),
+    async (videoQuery, seed) => fetchOpenSourceBrollVideoAsset(videoQuery, seed)
   );
 }
 
@@ -84,25 +108,27 @@ export async function generateCaptionEditWithGemini(
 
   const briefsMap = new Map(Object.entries(stage1.motionBriefs));
   const imgQueriesMap = new Map(Object.entries(stage1.motionImageQueries));
+  const vidQueriesMap = new Map(Object.entries(stage1.motionVideoQueries));
+  const sfxQueriesMap = new Map(Object.entries(stage1.sfxQueries));
 
   await generateRuntimeMotionScenes(
     apiKey,
     project.segments,
     briefsMap,
     project.style,
-    imgQueriesMap
+    imgQueriesMap,
+    vidQueriesMap
   );
 
-  // Local Express disk audio synthesis & open-source BGM caching (transitions & beat SFX disabled)
   const audioDir = path.resolve(process.cwd(), 'uploads', 'audio');
   fs.mkdirSync(audioDir, { recursive: true });
 
+  // Open-Source Background Music (with clean offline fallback if network is unavailable)
   const customBgmSpec: CustomBgmSpec = project.customBgmSpec!;
   if (project.style.bgmEnabled !== false) {
-    const realBgm = await fetchRealBgmAsset(
-      customBgmSpec.moodLabel || 'chill hip hop lofi',
-      input.projectId
-    );
+    const bgmMood =
+      project.style.bgmMoodHint || customBgmSpec.moodLabel || 'chill hip hop lofi';
+    const realBgm = await fetchRealBgmAsset(bgmMood, input.projectId);
     if (realBgm) {
       project.customBgmUrl = realBgm.url;
     } else {
@@ -114,14 +140,27 @@ export async function generateCaptionEditWithGemini(
     }
   }
 
-  project.style.preferredTransition = 'none';
-  project.style.sfxEnabled = false;
-  project.segments = project.segments.map((seg) => ({
-    ...seg,
-    transitionIn: 'none',
-    customSfxUrl: undefined,
-    customSfxSpec: undefined,
-  }));
+  // Open-Source SFX per highlight / transition cut matching Reference Audio DNA
+  if (project.style.sfxEnabled !== false) {
+    await Promise.all(
+      project.segments.map(async (seg, i) => {
+        const hasTransition =
+          (seg.runtimeTransition && seg.runtimeTransition.kind !== 'none') ||
+          seg.transitionIn !== 'none';
+        const needsSfx = seg.type === 'motion_highlight' || hasTransition;
+        if (!needsSfx) return;
+
+        const q =
+          sfxQueriesMap.get(seg.id) ||
+          project.style.sfxMoodHint ||
+          (hasTransition ? 'whoosh transition sweep' : 'pop ui click');
+        const realSfx = await fetchRealSfxAsset(q, `${input.projectId}_${i}`);
+        if (realSfx) {
+          seg.customSfxUrl = realSfx.url;
+        }
+      })
+    );
+  }
 
   return project;
 }

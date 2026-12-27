@@ -9,8 +9,10 @@ import {
   useVideoConfig,
 } from 'remotion';
 import { computeSegmentCameraTransform } from '../lib/canvasCaptionRenderer';
+import { buildCssFilterForVisualEffect } from '../lib/runtimeEffectsRenderer';
 import { ReelProject, TimelineSegment } from '../types/timeline';
 import { KineticCaptionLayer } from './components/KineticCaptionLayer';
+import { RuntimeEffectOverlay } from './components/RuntimeEffectOverlay';
 import { RuntimeMotionFrame } from './components/RuntimeMotionFrame';
 import { SafeZoneOverlay } from './components/SafeZoneOverlay';
 
@@ -72,7 +74,8 @@ const ContinuousMediaRunView: React.FC<{
   run: ContiguousMediaRun;
   runFromFrame: number;
   videoUrl: string;
-}> = ({ run, runFromFrame, videoUrl }) => {
+  project: ReelProject;
+}> = ({ run, runFromFrame, videoUrl, project }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -101,7 +104,14 @@ const ContinuousMediaRunView: React.FC<{
     activeSeg?.zoomTo ?? 1.07,
     activeSeg?.panXFrom ?? 0,
     activeSeg?.panXTo ?? 0,
-    isSplitPip
+    isSplitPip,
+    activeSeg?.panYFrom ?? 0,
+    activeSeg?.panYTo ?? 0,
+    activeSeg?.rotateDegFrom ?? 0,
+    activeSeg?.rotateDegTo ?? 0
+  );
+  const cssGrade = buildCssFilterForVisualEffect(
+    activeSeg?.runtimeEffect || project.style.runtimeEffectRecipe
   );
 
   const sourceStartFrame = Math.max(0, Math.round(run.sourceStartSec * fps));
@@ -127,10 +137,12 @@ const ContinuousMediaRunView: React.FC<{
           : {
               transform: `scale(${!isFullscreenVisual ? cam.scale : 1}) translate(${
                 !isFullscreenVisual ? cam.panX : 0
-              }px, ${!isFullscreenVisual ? cam.panY : 0}px)`,
+              }px, ${!isFullscreenVisual ? cam.panY : 0}px) rotate(${
+                !isFullscreenVisual ? cam.rotateDeg : 0
+              }deg)`,
               transformOrigin: '50% 42%',
               opacity: !isFullscreenVisual ? 1 : 0,
-              filter: !isFullscreenVisual ? 'contrast(1.05) saturate(1.06)' : 'none',
+              filter: !isFullscreenVisual ? cssGrade : 'none',
               pointerEvents: !isFullscreenVisual ? 'auto' : 'none',
             }
       }
@@ -143,8 +155,9 @@ const ContinuousMediaRunView: React.FC<{
           width: '100%',
           height: '100%',
           objectFit: 'cover',
+          filter: isSplitPip ? cssGrade : undefined,
           transform: isSplitPip
-            ? `scale(${cam.scale}) translate(${cam.panX}px, ${cam.panY}px)`
+            ? `scale(${cam.scale}) translate(${cam.panX}px, ${cam.panY}px) rotate(${cam.rotateDeg}deg)`
             : undefined,
           transformOrigin: '50% 45%',
         }}
@@ -254,18 +267,20 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
                 run={run}
                 runFromFrame={from}
                 videoUrl={resolvedVideoUrl}
+                project={project}
               />
             </Sequence>
           );
         })}
 
-      {/* LAYER 3 (zIndex 25): Foreground Overlay Motion & Captions */}
+      {/* LAYER 3 (zIndex 25): Foreground Overlay Motion, Captions, Runtime Transitions/FX & Open-Source SFX */}
       {project.segments.map((segment) => {
         const from = Math.max(0, Math.round(segment.startSec * fps));
         const durationInFrames = Math.max(
           1,
           Math.round((segment.endSec - segment.startSec) * fps)
         );
+        const sfxUrl = resolveMediaUrl(segment.customSfxUrl, mediaBaseUrl);
         const motion = segment.runtimeMotion;
         const isFullscreenMotion =
           segment.type === 'motion_highlight' && motion?.mode === 'fullscreen';
@@ -303,6 +318,18 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
                   fullscreenBgColor={motion?.bgColor}
                   animationOverride={segment.captionAnimation}
                 />
+              )}
+
+              <RuntimeEffectOverlay
+                transition={segment.runtimeTransition}
+                fallbackType={segment.transitionIn}
+                effect={segment.runtimeEffect || project.style.runtimeEffectRecipe}
+                primaryAccent={project.style.primaryAccent}
+                secondaryAccent={project.style.secondaryAccent}
+              />
+
+              {project.style.sfxEnabled && sfxUrl && (
+                <Audio src={sfxUrl} volume={project.style.sfxVolume} />
               )}
             </AbsoluteFill>
           </Sequence>

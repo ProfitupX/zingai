@@ -3,9 +3,7 @@ import {
   AiMotionVectorLayer,
   RuntimeMotionCode,
   StyleDNA,
-  VisualTemplateId,
 } from '../types/timeline.js';
-import { WORLDWIDE_EDITING_PRESETS } from '../types/editingStyles.js';
 
 /**
  * Extracts a genuine numeric stat ONLY if actually spoken in the words (never invents fake 10X/100%).
@@ -20,35 +18,9 @@ export function extractSpokenMetricToken(text: string): string | undefined {
   return token.length <= 12 ? token : undefined;
 }
 
-export function pickDefaultTemplateForStyle(
-  style: StyleDNA,
-  seed = 0,
-  hasPhoto = false,
-  hasVideo = false,
-  _hasDualPhoto = false,
-  hasSpokenMetric = false
-): VisualTemplateId {
-  if (hasVideo) return 'broll_footage';
-  if (hasPhoto) return 'photo_spotlight';
-  if (hasSpokenMetric) return 'grid_stat_card';
-
-  const preset = WORLDWIDE_EDITING_PRESETS.find((p) => p.id === style.id);
-  const pool: VisualTemplateId[] =
-    preset?.preferredTemplates?.filter(
-      (t) =>
-        t !== 'broll_footage' &&
-        t !== 'photo_spotlight' &&
-        t !== 'grid_stat_card' &&
-        t !== 'split_comparison_vs'
-    ) || ['progress_checklist', 'minimal_typographic_cut'];
-
-  if (pool.length === 0) return 'minimal_typographic_cut';
-  return pool[Math.abs(seed) % pool.length];
-}
-
 /**
- * Generates cross-device animated AiMotionScene data (renderable pixel-identically
- * in Remotion AND mobile/desktop WebCodecs Canvas 2D with optional matched single photo).
+ * Builds clean cross-device AiMotionScene data strictly honoring the active Reference DNA
+ * (only used as an emergency render guard if Stage 2 AI motion has not finished yet).
  */
 export function buildStyledVectorFallback(params: {
   label: string;
@@ -57,9 +29,7 @@ export function buildStyledVectorFallback(params: {
   style: StyleDNA;
   variantSeed?: number;
   photoDataUrl?: string | null;
-  secondaryPhotoDataUrl?: string | null;
   videoBrollUrl?: string | null;
-  templateId?: VisualTemplateId;
   metricValue?: string;
   badgeText?: string;
 }): RuntimeMotionCode {
@@ -70,6 +40,7 @@ export function buildStyledVectorFallback(params: {
     style,
     variantSeed = 0,
     photoDataUrl,
+    videoBrollUrl,
     metricValue,
     badgeText,
   } = params;
@@ -83,18 +54,15 @@ export function buildStyledVectorFallback(params: {
   const cardBg = style.cardBgColor || '#17143A';
   const accent = style.primaryAccent || '#5546FF';
   const neon = style.secondaryAccent || '#BFFF0A';
-  const isRedMarker = style.id === 'sample_3_grid_redbox' || accent.toUpperCase() === '#D90429';
+  const isRedMarker = accent.toUpperCase() === '#D90429';
   const variant = Math.abs(variantSeed) % 3;
 
   let vectors: AiMotionVectorLayer[];
-  if (photoDataUrl) {
+  if (photoDataUrl || videoBrollUrl) {
     vectors = [
       {
         kind: 'spark_star',
-        xPct: 0.85,
-        yPct: 0.16,
-        wPct: 0.1,
-        hPct: 0.1,
+        slot: 'top_right_accent',
         fillColor: neon,
         strokeColor: neon,
         anim: 'spin_slow',
@@ -102,10 +70,7 @@ export function buildStyledVectorFallback(params: {
       },
       {
         kind: 'arrow_pointer',
-        xPct: 0.16,
-        yPct: 0.2,
-        wPct: 0.14,
-        hPct: 0.14,
+        slot: 'top_left_accent',
         pathD: 'M14 78 Q42 22 86 24 M68 12 L88 24 L72 40',
         strokeColor: accent,
         strokeWidth: 5,
@@ -117,10 +82,7 @@ export function buildStyledVectorFallback(params: {
     vectors = [
       {
         kind: 'orbit_ring',
-        xPct: 0.5,
-        yPct: 0.36,
-        wPct: 0.44,
-        hPct: 0.44,
+        slot: 'center_hero',
         fillColor: accent,
         strokeColor: neon,
         anim: 'spin_slow',
@@ -128,10 +90,7 @@ export function buildStyledVectorFallback(params: {
       },
       {
         kind: 'progress_ring',
-        xPct: 0.5,
-        yPct: 0.36,
-        wPct: 0.34,
-        hPct: 0.34,
+        slot: 'center_hero',
         ringPct: 84,
         centerLabel: spokenMetric,
         fillColor: accent,
@@ -144,10 +103,7 @@ export function buildStyledVectorFallback(params: {
     vectors = [
       {
         kind: 'svg_path',
-        xPct: 0.5,
-        yPct: 0.33,
-        wPct: 0.32,
-        hPct: 0.32,
+        slot: 'center_hero',
         pathD: 'M52 8 L22 54 L48 54 L42 92 L78 44 L52 44 Z',
         fillColor: accent,
         strokeColor: neon,
@@ -157,24 +113,18 @@ export function buildStyledVectorFallback(params: {
       },
       {
         kind: 'orbit_ring',
-        xPct: 0.5,
-        yPct: 0.33,
-        wPct: 0.48,
-        hPct: 0.48,
+        slot: 'top_right_accent',
         fillColor: accent,
         strokeColor: neon,
         anim: 'spin_slow',
         delayMs: 110,
       },
     ];
-  } else if (variant === 2) {
+  } else {
     vectors = [
       {
         kind: 'trend_line',
-        xPct: 0.5,
-        yPct: 0.35,
-        wPct: 0.62,
-        hPct: 0.28,
+        slot: 'center_hero',
         fillColor: accent,
         strokeColor: neon,
         anim: 'draw_stroke',
@@ -182,32 +132,10 @@ export function buildStyledVectorFallback(params: {
       },
       {
         kind: 'spark_star',
-        xPct: 0.82,
-        yPct: 0.22,
-        wPct: 0.09,
-        hPct: 0.09,
+        slot: 'top_right_accent',
         strokeColor: neon,
         anim: 'pulse_scale',
         delayMs: 220,
-      },
-    ];
-  } else {
-    vectors = [
-      {
-        kind: 'chart_bars',
-        xPct: 0.5,
-        yPct: 0.36,
-        wPct: 0.58,
-        hPct: 0.32,
-        fillColor: accent,
-        strokeColor: neon,
-        anim: 'grow_up',
-        delayMs: 70,
-        bars: [
-          { label: 'Focus', pct: 46 },
-          { label: 'Build', pct: 72 },
-          { label: 'Impact', pct: 96 },
-        ],
       },
     ];
   }
@@ -239,6 +167,7 @@ export function buildStyledVectorFallback(params: {
     metricValue: spokenMetric,
     badgeText: badgeText || undefined,
     imageUrl: photoDataUrl || undefined,
+    videoBrollUrl: videoBrollUrl || undefined,
     aiScene,
   };
 }

@@ -1,21 +1,19 @@
 import React, { useRef, useState } from 'react';
 import {
-  ArrowRight,
+  CheckCircle2,
   Clock,
   FolderOpen,
   Globe,
   Loader2,
+  Lock,
   Sparkles,
   Trash2,
   Upload,
   Video,
-  Wand2,
 } from 'lucide-react';
 import { IS_OWNER_LOCAL_MODE, MAX_RAW_VIDEO_SECONDS } from '../lib/appMode';
-import { WORLDWIDE_EDITING_PRESETS } from '../types/editingStyles';
 import { MAJOR_LANGUAGE_PRESETS } from '../types/languages';
 import { CaptionMode, StyleDNA } from '../types/timeline';
-import { SampleOutputStyleCard } from './SampleOutputStyleCard';
 
 export interface SavedStyleItem {
   id: string;
@@ -39,8 +37,6 @@ interface UploadPanelProps {
   onCustomLanguageNameChange: (val: string) => void;
   captionMode: CaptionMode;
   onCaptionModeChange: (mode: CaptionMode) => void;
-  editingStyleId: string;
-  onEditingStyleIdChange: (id: string) => void;
   selectedStyle: StyleDNA;
   onSelectStyle: (style: StyleDNA) => void;
   savedStyles: SavedStyleItem[];
@@ -54,9 +50,14 @@ interface UploadPanelProps {
   isExtractingStyle: boolean;
   onUploadFile: (file: File) => void;
   onUploadReferenceStyle: (file: File) => void;
-  onLoadDemo: () => void;
-  hasProject: boolean;
 }
+
+const VISUAL_MIX_LABELS: Record<NonNullable<StyleDNA['referenceVisualMix']>, string> = {
+  motion_heavy: 'AI Motion Heavy',
+  image_heavy: 'Nano Banana Visuals',
+  video_heavy: 'Open-Source B-Roll',
+  balanced_mix: 'Balanced AI + B-Roll',
+};
 
 export const UploadPanel: React.FC<UploadPanelProps> = ({
   languageId,
@@ -65,8 +66,6 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
   onCustomLanguageNameChange,
   captionMode,
   onCaptionModeChange,
-  editingStyleId,
-  onEditingStyleIdChange,
   selectedStyle,
   onSelectStyle,
   savedStyles,
@@ -80,149 +79,178 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
   isExtractingStyle,
   onUploadFile,
   onUploadReferenceStyle,
-  onLoadDemo,
-  hasProject,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const refVideoInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
-  const sampleCards = WORLDWIDE_EDITING_PRESETS.filter((p) => Boolean(p.sampleVideoUrl));
-  const activeWorldPreset =
-    WORLDWIDE_EDITING_PRESETS.find((p) => p.id === editingStyleId) ||
-    WORLDWIDE_EDITING_PRESETS[0];
+  const hasReferenceStyle = Boolean(selectedStyle.referenceClone?.enabled);
 
   const handleFiles = (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (!hasReferenceStyle || !files || files.length === 0) return;
     onUploadFile(files[0]);
   };
 
   return (
     <div className="space-y-4">
-      {/* Step 1: Visual Sample Style Videos + Reference Reel Upload (No Dropdown) */}
+      {/* Step 1: Mandatory Reference Reel Upload (Zero Templates) */}
       <div className="rounded-2xl border-2 border-[#17143A] bg-[#5546FF] p-3.5 text-white shadow-[4px_4px_0px_#17143A] space-y-3">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#BFFF0A] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#17143A]">
-            <Wand2 className="h-3 w-3" /> Step 01 • Style Sample
+            <Sparkles className="h-3 w-3" /> Step 01 • Reference Video
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              onEditingStyleIdChange('auto_ai_best');
-              const autoPreset = WORLDWIDE_EDITING_PRESETS[0];
-              if (autoPreset) {
-                onSelectStyle({ ...selectedStyle, ...autoPreset.stylePatch, id: autoPreset.id });
-              }
-            }}
-            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black transition cursor-pointer ${
-              editingStyleId === 'auto_ai_best'
+          <span
+            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black ${
+              hasReferenceStyle
                 ? 'border-[#17143A] bg-white text-[#17143A]'
-                : 'border-white/30 bg-white/10 text-white hover:bg-white/20'
+                : 'border-white/30 bg-[#17143A]/45 text-[#FFD426]'
             }`}
           >
-            {editingStyleId === 'auto_ai_best' ? '✓ Smart Auto' : 'Smart Auto'}
-          </button>
+            {hasReferenceStyle ? '✓ DNA Ready' : 'Required'}
+          </span>
         </div>
 
         <h3 className="font-varen-display text-lg uppercase leading-none">
-          CHOOSE YOUR{' '}
+          UPLOAD YOUR{' '}
           <span className="font-editorial-serif italic font-bold lowercase text-[#FF7BCA]">
-            editing
+            reference
           </span>{' '}
-          STYLE LOOK
+          REEL FIRST
         </h3>
 
-        {/* Live Template Canvas Previews matching exact ZingAI Exported Reel Layouts */}
-        <div className="grid grid-cols-2 gap-2">
-          {sampleCards.map((sample) => (
-            <SampleOutputStyleCard
-              key={sample.id}
-              preset={sample}
-              isSelected={editingStyleId === sample.id}
-              onSelect={() => {
-                onEditingStyleIdChange(sample.id);
-                onSelectStyle({
-                  ...selectedStyle,
-                  ...sample.stylePatch,
-                  id: sample.id,
-                  referenceClone: undefined,
-                });
-              }}
-            />
-          ))}
-        </div>
-
-        <p className="rounded-xl border border-white/20 bg-[#17143A]/45 px-2.5 py-2 text-[10px] text-white/90 leading-snug">
-          <strong className="text-[#BFFF0A]">{activeWorldPreset.name}:</strong>{' '}
-          {activeWorldPreset.summary}
+        <p className="text-[11px] text-white/85 leading-snug font-medium">
+          AI clones exact caption colors, placement, typography mix, camera cut angles, runtime
+          transitions, visual FX &amp; pacing from your reference video — zero templates.
         </p>
 
-        {/* Reference Video Style Uploader (Works on Mobile + Desktop SaaS & Local) */}
-        <div className="pt-1 border-t border-white/20 space-y-2">
-          <input
-            ref={refVideoInputRef}
-            type="file"
-            accept="video/mp4,video/quicktime,video/webm,video/*"
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files?.[0]) onUploadReferenceStyle(e.target.files[0]);
-            }}
-          />
-          <button
-            type="button"
-            disabled={isExtractingStyle}
-            onClick={() => refVideoInputRef.current?.click()}
-            className="w-full flex items-center justify-center gap-1.5 rounded-full border border-[#BFFF0A]/50 bg-[#17143A] px-3 py-2 text-[11px] font-extrabold text-white hover:bg-[#BFFF0A] hover:text-[#17143A] transition cursor-pointer"
-          >
-            {isExtractingStyle ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#BFFF0A]" />
-            ) : (
-              <Video className="h-3.5 w-3.5 text-[#BFFF0A]" />
-            )}
-            {isExtractingStyle ? 'Analyzing Your Reference Reel...' : 'Or Upload Any Reference Video'}
-          </button>
+        <input
+          ref={refVideoInputRef}
+          type="file"
+          accept="video/mp4,video/quicktime,video/webm,video/*"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files?.[0]) onUploadReferenceStyle(e.target.files[0]);
+            e.target.value = '';
+          }}
+        />
 
-          {selectedStyle.referenceClone?.enabled && (
-            <div className="rounded-xl border border-[#BFFF0A] bg-[#17143A] px-2.5 py-1.5 text-[10px] text-[#BFFF0A] font-bold flex items-center justify-between gap-2">
-              <span className="truncate">Cloned: {selectedStyle.presetName}</span>
+        <button
+          type="button"
+          disabled={isExtractingStyle || isAnalyzing}
+          onClick={() => refVideoInputRef.current?.click()}
+          className="w-full flex items-center justify-center gap-1.5 rounded-full border-2 border-[#17143A] bg-[#BFFF0A] px-3 py-2.5 text-xs font-black text-[#17143A] shadow-[3px_3px_0px_#17143A] hover:bg-[#d2ff4d] disabled:opacity-60 transition cursor-pointer"
+        >
+          {isExtractingStyle ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Video className="h-3.5 w-3.5" />
+          )}
+          {isExtractingStyle
+            ? 'Cloning Reference DNA...'
+            : hasReferenceStyle
+              ? 'Swap Reference Video'
+              : 'Upload Reference Video'}
+        </button>
+
+        {/* Extracted Reference DNA Readout */}
+        {hasReferenceStyle && (
+          <div className="rounded-xl border border-[#BFFF0A]/70 bg-[#17143A] p-2.5 text-[10px] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 font-extrabold text-[#BFFF0A] truncate">
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                <span className="truncate">{selectedStyle.presetName}</span>
+              </span>
               <button
                 type="button"
                 onClick={() =>
                   onSelectStyle({ ...selectedStyle, referenceClone: undefined })
                 }
-                className="text-white/75 hover:text-white underline shrink-0 cursor-pointer"
+                className="text-white/75 hover:text-white underline shrink-0 cursor-pointer font-bold"
               >
                 Clear
               </button>
             </div>
-          )}
 
-          {savedStyles.length > 0 && (
-            <div className="space-y-1 max-h-20 overflow-y-auto">
-              {savedStyles.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-1 rounded bg-black/25 px-2 py-1 text-[10px]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectStyle({ ...item.style })}
-                    className="truncate text-left flex-1 hover:underline cursor-pointer"
-                  >
-                    {item.style.presetName}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSavedStyle(item.id)}
-                    className="text-white/70 hover:text-[#BFFF0A] cursor-pointer"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                </div>
-              ))}
+            {selectedStyle.referenceSummary && (
+              <p className="text-[10px] text-white/80 leading-snug">
+                {selectedStyle.referenceSummary}
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-1">
+              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-white">
+                Y {Math.round(selectedStyle.captionYPct)}% • {selectedStyle.captionAnimation}
+              </span>
+              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-[#7FE3FF]">
+                {selectedStyle.runtimeTransitionRecipe?.kind || selectedStyle.preferredTransition}
+              </span>
+              {selectedStyle.cameraAnglesProfile && selectedStyle.cameraAnglesProfile.length > 0 && (
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-[#FF7BCA]">
+                  {selectedStyle.cameraAnglesProfile.slice(0, 2).join(', ')}
+                </span>
+              )}
+              {selectedStyle.runtimeEffectRecipe?.colorGrade &&
+                selectedStyle.runtimeEffectRecipe.colorGrade !== 'neutral' && (
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-[#FFD426]">
+                    FX: {selectedStyle.runtimeEffectRecipe.colorGrade}
+                  </span>
+                )}
+              {selectedStyle.referenceVisualMix && (
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-[#BFFF0A]">
+                  {VISUAL_MIX_LABELS[selectedStyle.referenceVisualMix]}
+                </span>
+              )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
+
+        {/* Saved Cloned References */}
+        {savedStyles.length > 0 && (
+          <div className="space-y-1 pt-1 border-t border-white/20">
+            <div className="text-[9px] font-extrabold uppercase tracking-wider text-white/75">
+              Saved Cloned References ({savedStyles.length})
+            </div>
+            <div className="space-y-1 max-h-24 overflow-y-auto">
+              {savedStyles.map((item) => {
+                const isActive =
+                  selectedStyle.id === item.style.id && selectedStyle.referenceClone?.enabled;
+                return (
+                  <div
+                    key={item.id}
+                    className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1 text-[10px] ${
+                      isActive ? 'bg-[#BFFF0A] text-[#17143A] font-black' : 'bg-black/25 text-white'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectStyle({
+                          ...item.style,
+                          referenceClone: item.style.referenceClone || {
+                            enabled: true,
+                            allowedWordStyles: ['regular', 'bold', 'highlight_box', 'serif_italic'],
+                          },
+                        })
+                      }
+                      className="truncate text-left flex-1 hover:underline cursor-pointer"
+                    >
+                      {item.style.presetName}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSavedStyle(item.id)}
+                      className={`${
+                        isActive ? 'text-[#17143A]/70 hover:text-[#17143A]' : 'text-white/70 hover:text-[#BFFF0A]'
+                      } cursor-pointer`}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Step 2: Language Picker */}
@@ -283,23 +311,31 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
         </div>
       </div>
 
-      {/* Step 3: Upload Raw Video (Strict <= 60s Limit in SaaS Mode) */}
+      {/* Step 3: Upload Raw Video (Strictly Locked Until Reference DNA Exists) */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
-          setDragging(true);
+          if (hasReferenceStyle) setDragging(true);
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          handleFiles(e.dataTransfer.files);
+          if (hasReferenceStyle) handleFiles(e.dataTransfer.files);
         }}
-        onClick={() => !isAnalyzing && inputRef.current?.click()}
-        className={`relative cursor-pointer rounded-2xl border-2 border-dashed p-4 text-center transition-all ${
-          dragging
-            ? 'border-[#5546FF] bg-[#5546FF]/15'
-            : 'border-[#17143A] bg-white hover:bg-[#BFFF0A]/15 shadow-[4px_4px_0px_#17143A]'
+        onClick={() => {
+          if (!hasReferenceStyle) {
+            refVideoInputRef.current?.click();
+            return;
+          }
+          if (!isAnalyzing) inputRef.current?.click();
+        }}
+        className={`relative rounded-2xl border-2 p-4 text-center transition-all ${
+          !hasReferenceStyle
+            ? 'cursor-pointer border-dashed border-[#17143A]/45 bg-[#EAE6FA] opacity-90'
+            : dragging
+              ? 'cursor-pointer border-dashed border-[#5546FF] bg-[#5546FF]/15'
+              : 'cursor-pointer border-dashed border-[#17143A] bg-white hover:bg-[#BFFF0A]/15 shadow-[4px_4px_0px_#17143A]'
         }`}
       >
         <input
@@ -307,25 +343,42 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
           type="file"
           accept="video/mp4,video/quicktime,video/webm,video/*"
           className="hidden"
-          onChange={(e) => handleFiles(e.target.files)}
+          onChange={(e) => {
+            handleFiles(e.target.files);
+            e.target.value = '';
+          }}
         />
-        <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#17143A] bg-[#BFFF0A] text-[#17143A]">
-          {isAnalyzing ? (
+        <div
+          className={`mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#17143A] ${
+            !hasReferenceStyle
+              ? 'bg-[#17143A] text-[#FFD426]'
+              : 'bg-[#BFFF0A] text-[#17143A]'
+          }`}
+        >
+          {!hasReferenceStyle ? (
+            <Lock className="h-4 w-4" />
+          ) : isAnalyzing ? (
             <Loader2 className="h-5 w-5 animate-spin" />
           ) : (
             <Upload className="h-5 w-5" />
           )}
         </div>
         <p className="font-varen-display text-lg uppercase text-[#17143A]">
-          {isAnalyzing ? 'POLISHING & EDITING...' : 'UPLOAD RAW FOOTAGE'}
+          {!hasReferenceStyle
+            ? 'STEP 01 REFERENCE REQUIRED'
+            : isAnalyzing
+              ? 'CLONING & EDITING...'
+              : 'UPLOAD RAW FOOTAGE'}
         </p>
         <p className="mt-1 text-[11px] font-semibold text-[#17143A]/75">
-          {isAnalyzing
-            ? 'Cutting silences/stutters, picking visuals & audio...'
-            : 'Raw stutters, repeated words & pauses are removed automatically!'}
+          {!hasReferenceStyle
+            ? 'Click here to upload a Reference Reel first so AI knows your exact style.'
+            : isAnalyzing
+              ? 'Applying reference cuts, Nano Banana AI visuals & open-source audio...'
+              : 'Raw pauses & stutters trimmed first, then edited to match your Reference Reel.'}
         </p>
 
-        {!IS_OWNER_LOCAL_MODE && (
+        {!IS_OWNER_LOCAL_MODE && hasReferenceStyle && (
           <div className="mt-2.5 inline-flex items-center gap-1 rounded-full border border-[#17143A] bg-[#C9C4FF] px-2.5 py-0.5 text-[10px] font-black text-[#17143A]">
             <Clock className="h-3 w-3" /> Max {MAX_RAW_VIDEO_SECONDS}s Clip • Free Preview
           </div>
@@ -381,19 +434,6 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
             ))}
           </div>
         </div>
-      )}
-
-      {!hasProject && (
-        <button
-          type="button"
-          onClick={onLoadDemo}
-          disabled={isAnalyzing}
-          className="w-full flex items-center justify-center gap-2 rounded-full border-2 border-[#17143A] bg-white px-3 py-2 text-xs font-extrabold text-[#17143A] hover:bg-[#BFFF0A] transition cursor-pointer"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          Preview Interactive Demo
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
       )}
     </div>
   );

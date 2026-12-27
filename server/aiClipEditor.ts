@@ -1,11 +1,13 @@
-import { CAPTION_TEMPLATES, applyMixStylesToWords } from '../src/types/captionTemplates';
 import {
   CaptionAnimationStyle,
+  ColorGradeProfile,
   ReelProject,
   TimelineSegment,
+  TransitionType,
   WordStyle,
 } from '../src/types/timeline';
-import { callGeminiWithRetry, generateRuntimeMotionScenes } from './geminiDirector';
+import { callSingleGeminiModel, parseGeminiJson } from './geminiConfig';
+import { generateRuntimeMotionScenes } from './geminiDirector';
 
 const AI_EDIT_SCHEMA = {
   type: 'OBJECT',
@@ -25,6 +27,8 @@ const AI_EDIT_SCHEMA = {
           segmentId: { type: 'STRING' },
           mode: { type: 'STRING', enum: ['split_pip', 'fullscreen', 'overlay'] },
           brief: { type: 'STRING' },
+          imageQuery: { type: 'STRING' },
+          videoQuery: { type: 'STRING' },
         },
       },
     },
@@ -41,7 +45,6 @@ const AI_EDIT_SCHEMA = {
         },
       },
     },
-    templateId: { type: 'STRING' },
     styleUpdates: {
       type: 'OBJECT',
       properties: {
@@ -65,9 +68,39 @@ const AI_EDIT_SCHEMA = {
           ],
         },
         primaryAccent: { type: 'STRING' },
+        secondaryAccent: { type: 'STRING' },
+        colorGrade: {
+          type: 'STRING',
+          enum: [
+            'neutral',
+            'warm_film',
+            'teal_orange',
+            'high_contrast',
+            'moody_dark',
+            'vibrant_pop',
+            'neon_cyber',
+          ],
+        },
+        transitionKind: {
+          type: 'STRING',
+          enum: [
+            'none',
+            'light_sweep',
+            'whip_zoom',
+            'flash_cut',
+            'accent_wipe',
+            'slide_up_card',
+            'zoom_burst',
+            'glitch_cut',
+            'whip_pan_blur',
+            'iris_wipe',
+            'film_burn_sweep',
+            'chromatic_shift',
+            'shutter_blink',
+          ],
+        },
         bgmEnabled: { type: 'BOOLEAN' },
         sfxEnabled: { type: 'BOOLEAN' },
-        disableTransitions: { type: 'BOOLEAN' },
       },
     },
   },
@@ -125,32 +158,25 @@ export async function applyAiEditToProject(
     text: s.words.map((w) => w.text).join(' '),
   }));
 
-  const templateList = CAPTION_TEMPLATES.map((t) => `${t.id} (${t.name}: ${t.tag})`).join(', ');
-
-  const prompt = `You are a live AI Video & Caption Editor inside a Reels studio.
-The user wants changes applied directly to their current edited Reel project.
+  const prompt = `You are a live AI Video Director & Motion Editor inside a reference-driven Reels studio (NO templates).
+Apply the user's editing changes directly to their current Reel project.
 
 USER INSTRUCTION (may be Tanglish, Hinglish, or English):
 "${instruction}"
 
-CURRENT PROJECT (${project.durationSec.toFixed(2)}s, style="${project.style.presetName}", fontSize=${project.style.captionFontSizePx}, wordsPerBeat=${project.style.wordsPerBeat}, bgm=${project.style.bgmEnabled}, sfx=${project.style.sfxEnabled}):
+CURRENT PROJECT (${project.durationSec.toFixed(2)}s, refStyle="${project.style.presetName}", fontSize=${project.style.captionFontSizePx}, wordsPerBeat=${project.style.wordsPerBeat}, bgm=${project.style.bgmEnabled}, sfx=${project.style.sfxEnabled}):
 SEGMENTS:
 ${JSON.stringify(segSummary, null, 2)}
 
-AVAILABLE TEMPLATES:
-${templateList}
-
 INSTRUCTIONS:
-- Only populate fields needed to fulfill the user's request!
-- If the user says to cut/remove/delete unwanted parts (e.g. "first part cut paniru", "remove clapping", "cut where I say X"), list their exact segment "id"s in "removeSegmentIds".
-- If the user says "keep only X to Y", put the kept segment IDs in "keepOnlySegmentIds".
-- If the user wants caption wording fixes or highlights, use "wordEdits".
-- If the user asks to change caption style/size/animation/wordsPerBeat or turn BGM/SFX/transitions on or off, set "templateId" and/or "styleUpdates".
-- If the user asks to add a motion graphic on a part, add it in "makeMotionSegments"; if they ask to remove motion graphics, set "removeAllMotion": true or "removeMotionSegmentIds".
-- Always return a short friendly "summary" explaining what was updated.`;
+- Only populate fields needed to fulfill the user's request.
+- Cut/keep unwanted parts via "removeSegmentIds" or "keepOnlySegmentIds".
+- Fix caption words or word emphasis styles via "wordEdits".
+- Add custom runtime AI visuals / Nano Banana images ("imageQuery") / Open-Source videos ("videoQuery") via "makeMotionSegments"; remove them via "removeAllMotion" or "removeMotionSegmentIds".
+- Adjust live colors, animations, transitions ("transitionKind"), color grading ("colorGrade"), BGM or SFX via "styleUpdates".
+- Always return a concise friendly "summary".`;
 
-  const model = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
-  const json = await callGeminiWithRetry(apiKey, model, {
+  const json = await callSingleGeminiModel(apiKey, {
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: {
       temperature: 0.2,
@@ -162,7 +188,7 @@ INSTRUCTIONS:
 
   const txt = json?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!txt) throw new Error('AI editor returned an empty response');
-  const plan = JSON.parse(txt.replace(/^```json\s*/i, '').replace(/```$/i, '').trim());
+  const plan = parseGeminiJson(txt);
 
   let nextSegments: TimelineSegment[] = project.segments.map((s) => ({
     ...s,
@@ -171,7 +197,6 @@ INSTRUCTIONS:
   }));
   let nextStyle = { ...project.style };
 
-  // 1. Cut / Keep segments
   if (Array.isArray(plan.keepOnlySegmentIds) && plan.keepOnlySegmentIds.length > 0) {
     const keepSet = new Set<string>(plan.keepOnlySegmentIds);
     const filtered = nextSegments.filter((s) => keepSet.has(s.id));
@@ -183,7 +208,6 @@ INSTRUCTIONS:
     if (filtered.length > 0) nextSegments = filtered;
   }
 
-  // 2. Word text / style edits
   if (Array.isArray(plan.wordEdits)) {
     for (const we of plan.wordEdits) {
       const seg = nextSegments.find((s) => s.id === we.segmentId);
@@ -198,22 +222,26 @@ INSTRUCTIONS:
     }
   }
 
-  // 3. Remove or Add motion graphics
   if (plan.removeAllMotion) {
     nextSegments = nextSegments.map((s) => ({
       ...s,
       type: 'a_roll',
       runtimeMotion: undefined,
       transitionIn: 'none',
+      runtimeTransition: undefined,
     }));
   } else if (Array.isArray(plan.removeMotionSegmentIds) && plan.removeMotionSegmentIds.length > 0) {
     const rmM = new Set<string>(plan.removeMotionSegmentIds);
     nextSegments = nextSegments.map((s) =>
-      rmM.has(s.id) ? { ...s, type: 'a_roll', runtimeMotion: undefined, transitionIn: 'none' } : s
+      rmM.has(s.id)
+        ? { ...s, type: 'a_roll', runtimeMotion: undefined, transitionIn: 'none', runtimeTransition: undefined }
+        : s
     );
   }
 
   const briefsForNewMotion = new Map<string, string>();
+  const imagesForNewMotion = new Map<string, string>();
+  const videosForNewMotion = new Map<string, string>();
   const newMotionTargets: TimelineSegment[] = [];
   if (Array.isArray(plan.makeMotionSegments)) {
     for (const mm of plan.makeMotionSegments) {
@@ -223,25 +251,19 @@ INSTRUCTIONS:
       seg.runtimeMotion = {
         mode: mm.mode || 'split_pip',
         label: mm.brief || 'Highlight',
-        bgColor: nextStyle.cardBgColor || '#F7F1EB',
+        bgColor: nextStyle.cardBgColor || '#17143A',
+        mediaQuery: typeof mm.imageQuery === 'string' && mm.imageQuery.trim() ? mm.imageQuery.trim() : mm.videoQuery?.trim(),
         html: '',
         css: '',
       };
       briefsForNewMotion.set(seg.id, mm.brief || 'Highlight');
+      if (typeof mm.imageQuery === 'string' && mm.imageQuery.trim()) {
+        imagesForNewMotion.set(seg.id, mm.imageQuery.trim());
+      }
+      if (typeof mm.videoQuery === 'string' && mm.videoQuery.trim()) {
+        videosForNewMotion.set(seg.id, mm.videoQuery.trim());
+      }
       newMotionTargets.push(seg);
-    }
-  }
-
-  // 4. Template & Style Updates
-  if (plan.templateId) {
-    const tpl = CAPTION_TEMPLATES.find((t) => t.id === plan.templateId);
-    if (tpl) {
-      nextStyle = { ...nextStyle, ...tpl.patch, id: tpl.id, presetName: tpl.name };
-      nextSegments = nextSegments.map((s) => ({
-        ...s,
-        captionAnimation: tpl.patch.captionAnimation,
-        words: applyMixStylesToWords(s.words, tpl),
-      }));
     }
   }
 
@@ -265,14 +287,46 @@ INSTRUCTIONS:
       }));
     }
     if (typeof u.primaryAccent === 'string') nextStyle.primaryAccent = u.primaryAccent;
+    if (typeof u.secondaryAccent === 'string') nextStyle.secondaryAccent = u.secondaryAccent;
+    if (u.colorGrade) {
+      nextStyle.runtimeEffectRecipe = {
+        ...nextStyle.runtimeEffectRecipe,
+        colorGrade: u.colorGrade as ColorGradeProfile,
+      };
+    }
+    if (u.transitionKind) {
+      const kind = u.transitionKind as TransitionType;
+      nextStyle.preferredTransition = kind;
+      nextSegments = nextSegments.map((s) =>
+        s.type === 'motion_highlight'
+          ? {
+              ...s,
+              transitionIn: kind,
+              runtimeTransition: {
+                kind,
+                durationFrames: 7,
+                direction: 'right',
+                primaryColor: nextStyle.primaryAccent,
+                secondaryColor: nextStyle.secondaryAccent,
+                intensity: 0.65,
+              },
+            }
+          : s
+      );
+    }
     if (typeof u.bgmEnabled === 'boolean') nextStyle.bgmEnabled = u.bgmEnabled;
-    nextStyle.sfxEnabled = false;
-    nextStyle.preferredTransition = 'none';
-    nextSegments = nextSegments.map((s) => ({ ...s, transitionIn: 'none', customSfxUrl: undefined }));
+    if (typeof u.sfxEnabled === 'boolean') nextStyle.sfxEnabled = u.sfxEnabled;
   }
 
   if (newMotionTargets.length > 0) {
-    await generateRuntimeMotionScenes(apiKey, newMotionTargets, briefsForNewMotion, nextStyle);
+    await generateRuntimeMotionScenes(
+      apiKey,
+      newMotionTargets,
+      briefsForNewMotion,
+      nextStyle,
+      imagesForNewMotion,
+      videosForNewMotion
+    );
   }
 
   const repacked = repackSegmentsContiguously(nextSegments);

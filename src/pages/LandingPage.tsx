@@ -56,18 +56,18 @@ const PROCESS_CARDS = [
     num: '02',
     bg: '#FF7BCA',
     ink: '#17143A',
-    tag: 'Pro Pacing',
-    title: 'SMART CREATOR EDITING STYLES',
-    body: 'Skip manual timeline guesswork. ZingAI selects dynamic creator pacing — Bold Punch, Split Editorial, Luxury Cinema, or Desi Mass.',
+    tag: 'Reference Clone',
+    title: 'CLONE ANY REFERENCE REEL DNA',
+    body: 'Zero templates. Upload any reference Reel and AI clones its exact caption placement, typography, cut angles, color grade & runtime transitions.',
     icon: Wand2,
   },
   {
     num: '03',
     bg: '#7FE3FF',
     ink: '#17143A',
-    tag: 'Motion Visuals',
-    title: 'ANIMATED GRAPHICS & REAL CUTOUTS',
-    body: 'Generates custom animated visuals, glowing charts & split-screen scenes matched to every spoken line.',
+    tag: 'Real AI Media',
+    title: 'NANO BANANA + MOTION + B-ROLL',
+    body: 'Creates custom AI motion graphics, Nano Banana imagery, runtime whip/burn transitions & open-source video cutaways matched to every beat.',
     icon: Code2,
   },
   {
@@ -84,9 +84,9 @@ const PROCESS_CARDS = [
     num: '05',
     bg: '#FFD426',
     ink: '#17143A',
-    tag: 'Unique Audio',
-    title: 'UNIQUE SOUNDTRACK & SFX PER VIDEO',
-    body: 'Every uploaded video gets its own topic-matched background soundtrack and crisp transition sound effects (or upload your own song).',
+    tag: 'Open-Source Audio',
+    title: 'MATCHED BGM & SOUND EFFECTS',
+    body: 'Every Reel receives topic-matched open-source background music and punchy transition sound effects tailored to your reference pace.',
     icon: Sparkles,
   },
   {
@@ -149,10 +149,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
             </h1>
 
             <p className="mx-auto lg:mx-0 max-w-xl text-sm sm:text-base text-white/90 font-medium leading-relaxed">
-              Upload up to 60s of raw talking footage. ZingAI automatically removes{' '}
-              <strong className="text-[#BFFF0A]">stutters, repeated words &amp; pauses</strong>,
-              applies <strong className="text-[#7FE3FF]">pro creator edit pacing</strong>, adds custom motion visuals &amp; soundtrack, and gives you a{' '}
-              <strong className="text-[#BFFF0A]">100% free live preview</strong>!
+              Upload any <strong className="text-[#7FE3FF]">Reference Reel</strong> + up to 60s of raw talking footage. ZingAI cuts{' '}
+              <strong className="text-[#BFFF0A]">stutters, pauses &amp; retakes</strong>, clones exact captions, cut angles &amp; runtime transitions, adds Nano Banana visuals &amp; open-source B-roll/audio —{' '}
+              <strong className="text-[#BFFF0A]">100% real AI, zero templates</strong>!
             </p>
 
             {/* Primary CTA Buttons */}
@@ -179,10 +178,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
             {/* Trust Micro Row */}
             <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 pt-2 text-xs font-semibold text-white/85">
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Pro Auto Styles
+                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Reference Video Cloning
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Cuts Pauses &amp; Retakes First
+                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Nano Banana + AI Motion
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#7FE3FF]" /> Free Preview Before Export
@@ -218,7 +217,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
                   <Film className="w-3 h-3 text-[#BFFF0A]" /> 1080×1920 Studio
                 </span>
                 <span className="rounded-full bg-[#FF7BCA] px-2.5 py-1 text-[#17143A] font-extrabold">
-                  Auto Style Ready
+                  Reference DNA Cloned
                 </span>
               </div>
 

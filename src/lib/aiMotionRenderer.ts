@@ -143,8 +143,16 @@ function drawCoverImage(
   dh: number,
   zoom = 1.0
 ) {
-  const iw = (img as HTMLImageElement).naturalWidth || (img as HTMLCanvasElement).width || 720;
-  const ih = (img as HTMLImageElement).naturalHeight || (img as HTMLCanvasElement).height || 720;
+  const iw =
+    (img as HTMLImageElement).naturalWidth ||
+    (img as HTMLVideoElement).videoWidth ||
+    (img as HTMLCanvasElement).width ||
+    720;
+  const ih =
+    (img as HTMLImageElement).naturalHeight ||
+    (img as HTMLVideoElement).videoHeight ||
+    (img as HTMLCanvasElement).height ||
+    720;
   const srcRatio = iw / ih;
   const dstRatio = dw / dh;
 
@@ -167,7 +175,7 @@ function drawCoverImage(
   ctx.drawImage(img, sx, sy, zw, zh, dx, dy, dw, dh);
 }
 
-type CanvasImageElementOrImg = HTMLImageElement | HTMLCanvasElement;
+type CanvasImageElementOrImg = HTMLImageElement | HTMLCanvasElement | HTMLVideoElement;
 
 const SLOT_GEOMETRY = {
   center_hero: { x: 0.5, y: 0.35, w: 0.56, h: 0.34 },
@@ -483,19 +491,32 @@ export function drawAiMotionSceneToCanvas(params: {
   motion: RuntimeMotionCode;
   style: StyleDNA;
   primaryMedia?: CanvasImageElementOrImg | null;
+  transparentBg?: boolean;
 }) {
-  const { ctx, width, height, progress, durationSec, motion, style, primaryMedia } = params;
+  const {
+    ctx,
+    width,
+    height,
+    progress,
+    durationSec,
+    motion,
+    style,
+    primaryMedia,
+    transparentBg = false,
+  } = params;
   const elapsedSec = clamp01(progress) * Math.max(0.4, durationSec);
   const scale = width / 1080;
 
+  const isEditorialGridAccent =
+    (style.primaryAccent || '').toUpperCase() === '#D90429';
   const scene: AiMotionScene = motion.aiScene || {
-    bgStyle: style.id === 'sample_3_grid_redbox' ? 'editorial_grid' : 'radial_glow',
+    bgStyle: isEditorialGridAccent ? 'editorial_grid' : 'radial_glow',
     bgColor: motion.bgColor || style.cardBgColor || '#17143A',
     accentColor: style.primaryAccent || '#5546FF',
     secondaryAccent: style.secondaryAccent || '#BFFF0A',
     entrance: 'pop_spring',
     headline: motion.headline || motion.label || 'Key Insight',
-    headlineStyle: style.id === 'sample_3_grid_redbox' ? 'red_marker' : 'sans_bold',
+    headlineStyle: isEditorialGridAccent ? 'red_marker' : 'sans_bold',
     subline: motion.subline,
     kickerBadge: motion.metricValue || motion.badgeText || undefined,
     photoLayout: primaryMedia ? 'floating_card' : 'none',
@@ -549,7 +570,7 @@ export function drawAiMotionSceneToCanvas(params: {
   const stageH = isOverlay ? Math.round(height * 0.32) : splitPip ? Math.round(height * 0.55) : height;
   const stageY = isOverlay ? Math.round(height * 0.08) : 0;
 
-  if (!isOverlay) {
+  if (!isOverlay && !transparentBg) {
     drawBackdrop(ctx, stageW, stageH, scene, elapsedSec);
   }
 

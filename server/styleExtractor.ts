@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { StyleDNA } from '../src/types/timeline';
-import { callGeminiWithRetry } from './geminiDirector';
+import { callSingleGeminiModel, parseGeminiJson } from './geminiConfig';
 import { deleteGeminiFile, uploadFileToGemini } from './geminiFiles';
 import { compressVideoForGemini, extractKeyframes, probeVideo } from './mediaProcessor';
 import {
@@ -18,7 +18,6 @@ export async function extractStyleFromReferenceVideo(
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error('GEMINI_API_KEY is missing in .env');
 
-  const model = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
   const prompt = buildStylePrompt();
   const workDir = path.join(tempRootDir, `ref_${uuidv4().slice(0, 8)}`);
   fs.mkdirSync(workDir, { recursive: true });
@@ -32,7 +31,7 @@ export async function extractStyleFromReferenceVideo(
       const uploaded = await uploadFileToGemini(compressedPath, 'video/mp4', apiKey);
       uploadedName = uploaded.name;
 
-      const json = await callGeminiWithRetry(apiKey, model, {
+      const json = await callSingleGeminiModel(apiKey, {
         contents: [
           {
             parts: [
@@ -50,7 +49,7 @@ export async function extractStyleFromReferenceVideo(
       });
 
       const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (text) return parseExtractedStyleJson(JSON.parse(text), 'video');
+      if (text) return parseExtractedStyleJson(parseGeminiJson(text), 'video');
     } catch (err) {
       console.warn(
         'Full-video StyleDNA fell back to keyframes:',
@@ -67,7 +66,7 @@ export async function extractStyleFromReferenceVideo(
       },
     }));
 
-    const json = await callGeminiWithRetry(apiKey, model, {
+    const json = await callSingleGeminiModel(apiKey, {
       contents: [{ parts: [...imageParts, { text: prompt }] }],
       generationConfig: {
         temperature: 0.2,
@@ -79,7 +78,7 @@ export async function extractStyleFromReferenceVideo(
 
     const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!text) throw new Error('Failed to extract Style DNA from reference video');
-    return parseExtractedStyleJson(JSON.parse(text), 'keyframes');
+    return parseExtractedStyleJson(parseGeminiJson(text), 'keyframes');
   } finally {
     if (uploadedName) await deleteGeminiFile(uploadedName, apiKey);
     fs.rmSync(workDir, { recursive: true, force: true });

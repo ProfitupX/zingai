@@ -20,6 +20,11 @@ import {
   generateCaptionEditWithGemini,
   generateRuntimeMotionScenes,
 } from './geminiDirector';
+import { SINGLE_GEMINI_MODEL } from './geminiConfig';
+import {
+  resolveOpenSourceSfxAsset,
+  resolveOpenSourceVideoAsset,
+} from './openSourceMedia';
 import {
   generateCaptionsTimelineFromAudio,
   generateRuntimeMotionScenesCore,
@@ -145,7 +150,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     mode: IS_LOCAL_SERVER ? 'local' : 'saas',
-    model: process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
+    model: SINGLE_GEMINI_MODEL,
   });
 });
 
@@ -291,6 +296,60 @@ app.get('/api/bgm', async (req, res) => {
 });
 
 /**
+ * Open-source royalty-free SFX resolver (Internet Archive / Wikimedia Commons CC)
+ */
+app.get('/api/sfx', async (req, res) => {
+  const query = typeof req.query.q === 'string' ? req.query.q.trim() : 'whoosh transition';
+  const seed = typeof req.query.seed === 'string' ? req.query.seed.trim() : String(Date.now());
+  try {
+    const asset = await resolveOpenSourceSfxAsset(query, seed);
+    if (!asset) {
+      res.status(404).json({ error: 'No open-source SFX available' });
+      return;
+    }
+    res.json({
+      ok: true,
+      sfxUrl: `/api/media-proxy?url=${encodeURIComponent(asset.url)}`,
+      directUrl: asset.url,
+      title: asset.title,
+      sourceName: asset.sourceName,
+      license: asset.license,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Open-source SFX lookup failed',
+    });
+  }
+});
+
+/**
+ * Open-source B-roll video resolver (Internet Archive / Wikimedia Commons CC)
+ */
+app.get('/api/broll-video', async (req, res) => {
+  const query = typeof req.query.q === 'string' ? req.query.q.trim() : 'tech kinetic motion';
+  const seed = typeof req.query.seed === 'string' ? req.query.seed.trim() : String(Date.now());
+  try {
+    const asset = await resolveOpenSourceVideoAsset(query, seed, 4_000_000);
+    if (!asset) {
+      res.status(404).json({ error: 'No open-source B-roll video available' });
+      return;
+    }
+    res.json({
+      ok: true,
+      videoUrl: `/api/media-proxy?url=${encodeURIComponent(asset.url)}`,
+      directUrl: asset.url,
+      title: asset.title,
+      sourceName: asset.sourceName,
+      license: asset.license,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Open-source B-roll video lookup failed',
+    });
+  }
+});
+
+/**
  * Upload ANY song, film audio clip, or video track from user's device and convert to normalized BGM MP3
  */
 app.post('/api/bgm/upload', upload.single('audioFile'), async (req, res) => {
@@ -356,10 +415,11 @@ app.post('/api/sfx/upload', upload.single('audioFile'), async (req, res) => {
 app.post('/api/motion/regenerate', async (req, res) => {
   try {
     const apiKey = process.env.GEMINI_API_KEY || '';
-    const { segment, brief, imageQuery, style } = req.body as {
+    const { segment, brief, imageQuery, videoQuery, style } = req.body as {
       segment?: ReelProject['segments'][number];
       brief?: string;
       imageQuery?: string;
+      videoQuery?: string;
       style?: StyleDNA;
     };
     if (!segment) {
@@ -369,6 +429,7 @@ app.post('/api/motion/regenerate', async (req, res) => {
 
     const nextImageQuery =
       typeof imageQuery === 'string' ? imageQuery.trim() : segment.runtimeMotion?.mediaQuery;
+    const nextVideoQuery = typeof videoQuery === 'string' ? videoQuery.trim() : undefined;
     const segClone: ReelProject['segments'][number] = {
       ...segment,
       type: 'motion_highlight',
@@ -380,8 +441,12 @@ app.post('/api/motion/regenerate', async (req, res) => {
         subline: segment.runtimeMotion?.subline,
         metricValue: segment.runtimeMotion?.metricValue,
         badgeText: segment.runtimeMotion?.badgeText,
-        mediaQuery: nextImageQuery,
+        mediaQuery: nextImageQuery || nextVideoQuery || segment.runtimeMotion?.mediaQuery,
         imageUrl: typeof imageQuery === 'string' ? undefined : segment.runtimeMotion?.imageUrl,
+        videoBrollUrl:
+          typeof videoQuery === 'string' || (typeof imageQuery === 'string' && imageQuery.trim())
+            ? undefined
+            : segment.runtimeMotion?.videoBrollUrl,
         secondaryImageUrl: undefined,
         aiScene: undefined,
         html: '',
@@ -398,13 +463,18 @@ app.post('/api/motion/regenerate', async (req, res) => {
     if (typeof imageQuery === 'string' && imageQuery.trim()) {
       imgQueries.set(segClone.id, imageQuery.trim());
     }
+    const vidQueries = new Map<string, string>();
+    if (nextVideoQuery) {
+      vidQueries.set(segClone.id, nextVideoQuery);
+    }
 
     await generateRuntimeMotionScenes(
       apiKey,
       [segClone],
       briefs,
       style || DEFAULT_STYLE_DNA,
-      imgQueries
+      imgQueries,
+      vidQueries
     );
 
     res.json({ runtimeMotion: segClone.runtimeMotion });
@@ -486,6 +556,7 @@ app.post('/api/motion', async (req, res) => {
       segments?: ReelProject['segments'];
       briefs?: Record<string, string>;
       imageQueries?: Record<string, string>;
+      videoQueries?: Record<string, string>;
       style?: StyleDNA;
     };
 
@@ -497,9 +568,17 @@ app.post('/api/motion', async (req, res) => {
     const segmentsCopy = JSON.parse(JSON.stringify(body.segments)) as ReelProject['segments'];
     const briefsMap = new Map<string, string>(Object.entries(body.briefs || {}));
     const queriesMap = new Map<string, string>(Object.entries(body.imageQueries || {}));
+    const vidQueriesMap = new Map<string, string>(Object.entries(body.videoQueries || {}));
     const style = { ...DEFAULT_STYLE_DNA, ...(body.style || {}) };
 
-    await generateRuntimeMotionScenesCore(apiKey, segmentsCopy, briefsMap, style, queriesMap);
+    await generateRuntimeMotionScenesCore(
+      apiKey,
+      segmentsCopy,
+      briefsMap,
+      style,
+      queriesMap,
+      vidQueriesMap
+    );
 
     const scenesById: Record<string, ReelProject['segments'][number]['runtimeMotion']> = {};
     for (const seg of segmentsCopy) {

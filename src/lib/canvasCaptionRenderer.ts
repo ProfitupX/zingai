@@ -63,19 +63,29 @@ export function computeSegmentCameraTransform(
   zoomTo = 1.07,
   panFrom = 0,
   panTo = 0,
-  isSplitPip = false
-): { scale: number; panX: number; panY: number } {
+  isSplitPip = false,
+  panYFrom = 0,
+  panYTo = 0,
+  rotateDegFrom = 0,
+  rotateDegTo = 0
+): { scale: number; panX: number; panY: number; rotateDeg: number } {
   const t = Math.max(0, Math.min(1, localFrame / Math.max(1, totalFrames)));
   const eased = 1 - Math.pow(1 - t, 3);
   if (isSplitPip) {
     const pipScale = 1.0 + eased * 0.045;
     const pipPanX = (panFrom + eased * (panTo - panFrom)) * 0.35;
-    return { scale: pipScale, panX: pipPanX, panY: -eased * 4 };
+    return {
+      scale: pipScale,
+      panX: pipPanX,
+      panY: -eased * 4,
+      rotateDeg: (rotateDegFrom + eased * (rotateDegTo - rotateDegFrom)) * 0.25,
+    };
   }
   const scale = zoomFrom + eased * (zoomTo - zoomFrom);
   const panX = panFrom + eased * (panTo - panFrom);
-  const panY = Math.sin(t * Math.PI) * -4;
-  return { scale, panX, panY };
+  const panY = panYFrom + eased * (panYTo - panYFrom) + Math.sin(t * Math.PI) * -4;
+  const rotateDeg = rotateDegFrom + eased * (rotateDegTo - rotateDegFrom);
+  return { scale, panX, panY, rotateDeg };
 }
 
 export function groupIntoPhrases(words: CaptionWord[], wordsPerBeat = 3): WordPhrase[] {

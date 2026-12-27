@@ -10,7 +10,10 @@ import {
   interpolateClamp,
 } from './canvasCaptionRenderer';
 import { getLocalVideoBlob } from './localMediaStore';
-import { drawVisualTemplateToCanvas, resolveEffectiveTemplateId } from './visualTemplateEngine';
+import {
+  drawRuntimeTransitionEffect,
+  drawRuntimeVisualEffectOverlay,
+} from './runtimeEffectsRenderer';
 
 export interface BrowserExportProgress {
   progressPct: number;
@@ -274,7 +277,7 @@ async function preloadBeatVisualAssets(
       const [primaryImg, secondaryImg, brollVideo] = await Promise.all([
         loadImageAsset(m.imageUrl),
         loadImageAsset(m.secondaryImageUrl),
-        m.videoBrollUrl && resolveEffectiveTemplateId(m, project.style) === 'broll_footage'
+        m.videoBrollUrl && !m.imageUrl
           ? loadBrollVideoAsset(m.videoBrollUrl)
           : Promise.resolve(null),
       ]);
@@ -341,7 +344,17 @@ async function mixProjectMasterAudio(
         ? await decodeUrlToAudioBuffer(helperCtx, project.customBgmUrl)
         : null;
 
-    if (!sourceAudio && !bgmBuffer) {
+    const sfxMap = new Map<string, AudioBuffer>();
+    if (project.style.sfxEnabled) {
+      for (const seg of project.segments) {
+        if (seg.customSfxUrl && !sfxMap.has(seg.customSfxUrl)) {
+          const decoded = await decodeUrlToAudioBuffer(helperCtx, seg.customSfxUrl);
+          if (decoded) sfxMap.set(seg.customSfxUrl, decoded);
+        }
+      }
+    }
+
+    if (!sourceAudio && !bgmBuffer && sfxMap.size === 0) {
       return null;
     }
 
@@ -383,6 +396,22 @@ async function mixProjectMasterAudio(
       bgmSrc.connect(bgmGain);
       bgmGain.connect(offline.destination);
       bgmSrc.start(0);
+    }
+
+    if (project.style.sfxEnabled && sfxMap.size > 0) {
+      const sfxVol = Math.max(0, Math.min(0.85, project.style.sfxVolume ?? 0.25));
+      for (const seg of project.segments) {
+        if (!seg.customSfxUrl) continue;
+        const sfxBuf = sfxMap.get(seg.customSfxUrl);
+        if (!sfxBuf) continue;
+        const src = offline.createBufferSource();
+        src.buffer = sfxBuf;
+        const gain = offline.createGain();
+        gain.gain.setValueAtTime(sfxVol, Math.max(0, seg.startSec));
+        src.connect(gain);
+        gain.connect(offline.destination);
+        src.start(Math.max(0, seg.startSec));
+      }
     }
 
     return await offline.startRendering();
@@ -618,51 +647,62 @@ function renderCompositeFrame(params: {
 
   const drawNativeVisualTemplate = () => {
     if (!motion) return;
-    if (motion.aiScene || !motion.templateId) {
-      if (!motion.aiScene && beatAssets?.htmlSnapshots && beatAssets.htmlSnapshots.length > 0 && motion.html?.trim()) {
-        const snapIdx = Math.min(
-          beatAssets.htmlSnapshots.length - 1,
-          Math.floor(segProgress * beatAssets.htmlSnapshots.length)
-        );
-        const snap = beatAssets.htmlSnapshots[snapIdx];
-        if (snap) {
-          if (motion.mode !== 'overlay') {
-            ctx.fillStyle = motion.bgColor || project.style.cardBgColor || '#17143A';
-            ctx.fillRect(0, 0, width, height);
-          }
-          const subtleScale = motion.mode === 'overlay' ? 1 : 1 + segProgress * 0.035;
-          ctx.save();
-          ctx.translate(width / 2, height / 2);
-          ctx.scale(subtleScale, subtleScale);
-          ctx.drawImage(snap, -width / 2, -height / 2, width, height);
-          ctx.restore();
-          return;
+    if (!motion.aiScene && beatAssets?.htmlSnapshots && beatAssets.htmlSnapshots.length > 0 && motion.html?.trim()) {
+      const snapIdx = Math.min(
+        beatAssets.htmlSnapshots.length - 1,
+        Math.floor(segProgress * beatAssets.htmlSnapshots.length)
+      );
+      const snap = beatAssets.htmlSnapshots[snapIdx];
+      if (snap) {
+        if (motion.mode !== 'overlay') {
+          ctx.fillStyle = motion.bgColor || project.style.cardBgColor || '#17143A';
+          ctx.fillRect(0, 0, width, height);
         }
+        const subtleScale = motion.mode === 'overlay' ? 1 : 1 + segProgress * 0.035;
+        ctx.save();
+        ctx.translate(width / 2, height / 2);
+        ctx.scale(subtleScale, subtleScale);
+        ctx.drawImage(snap, -width / 2, -height / 2, width, height);
+        ctx.restore();
+        return;
       }
-
-      drawAiMotionSceneToCanvas({
-        ctx,
-        width,
-        height,
-        progress: segProgress,
-        durationSec: segDurSec,
-        motion,
-        style: project.style,
-        primaryMedia: beatAssets?.primaryImg || null,
-      });
-      return;
     }
 
-    const primaryMedia: CanvasImageSource | null =
-      brollSource || beatAssets?.primaryImg || null;
-    const pW = brollSource
-      ? brollW || 720
-      : beatAssets?.primaryImg?.naturalWidth || 720;
-    const pH = brollSource
-      ? brollH || 1280
-      : beatAssets?.primaryImg?.naturalHeight || 720;
+    const hasBrollBackdrop = Boolean(brollSource && !beatAssets?.primaryImg && motion.mode !== 'overlay');
+    if (hasBrollBackdrop && brollSource) {
+      ctx.fillStyle = motion.bgColor || project.style.cardBgColor || '#17143A';
+      ctx.fillRect(0, 0, width, height);
 
-    drawVisualTemplateToCanvas({
+      const subtleScale = 1 + segProgress * 0.04;
+      if (motion.mode === 'split_pip') {
+        const bx = Math.round((44 * width) / 1080);
+        const bw = width - bx * 2;
+        const by = Math.round((40 * height) / 1920);
+        const bh = Math.round(height * 0.49);
+        const br = Math.round((36 * width) / 1080);
+        ctx.save();
+        drawRoundedTopRect(ctx, bx, by, bw, bh, br);
+        ctx.clip();
+        ctx.translate(bx + bw / 2, by + bh / 2);
+        ctx.scale(subtleScale, subtleScale);
+        ctx.translate(-(bx + bw / 2), -(by + bh / 2));
+        drawVideoCoverInRect(ctx, brollSource, brollW || 720, brollH || 1280, bx, by, bw, bh);
+        ctx.fillStyle = 'rgba(10,10,18,0.34)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.translate(width / 2, height / 2);
+        ctx.scale(subtleScale, subtleScale);
+        ctx.translate(-width / 2, -height / 2);
+        drawVideoCoverInRect(ctx, brollSource, brollW || 720, brollH || 1280, 0, 0, width, height);
+        ctx.fillStyle = 'rgba(10,10,18,0.32)';
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+      }
+    }
+
+    drawAiMotionSceneToCanvas({
       ctx,
       width,
       height,
@@ -670,12 +710,8 @@ function renderCompositeFrame(params: {
       durationSec: segDurSec,
       motion,
       style: project.style,
-      primaryMedia,
-      primaryMediaW: pW,
-      primaryMediaH: pH,
-      secondaryMedia: beatAssets?.secondaryImg || null,
-      secondaryMediaW: beatAssets?.secondaryImg?.naturalWidth || 720,
-      secondaryMediaH: beatAssets?.secondaryImg?.naturalHeight || 720,
+      primaryMedia: beatAssets?.primaryImg || null,
+      transparentBg: hasBrollBackdrop,
     });
   };
 
@@ -684,7 +720,7 @@ function renderCompositeFrame(params: {
     drawNativeVisualTemplate();
   }
 
-  // LAYER 2: Speaker Video with Eased Punch-In Camera Motion (across BOTH A-roll & Split-PiP!)
+  // LAYER 2: Speaker Video with Eased Punch-In Camera Motion & Angle Tilt (across BOTH A-roll & Split-PiP!)
   if (!isFullscreenMotion) {
     const cam = computeSegmentCameraTransform(
       localFrame,
@@ -693,7 +729,11 @@ function renderCompositeFrame(params: {
       activeSeg?.zoomTo ?? 1.07,
       activeSeg?.panXFrom ?? 0,
       activeSeg?.panXTo ?? 0,
-      isSplitPip
+      isSplitPip,
+      activeSeg?.panYFrom ?? 0,
+      activeSeg?.panYTo ?? 0,
+      activeSeg?.rotateDegFrom ?? 0,
+      activeSeg?.rotateDegTo ?? 0
     );
 
     if (isSplitPip) {
@@ -715,7 +755,11 @@ function renderCompositeFrame(params: {
       ctx.save();
       drawRoundedTopRect(ctx, marginX, pipTop, pipW, pipH, radius);
       ctx.clip();
-      ctx.translate(marginX + pipW * 0.5 + (cam.panX * width) / 1080, pipTop + pipH * 0.45 + (cam.panY * width) / 1080);
+      ctx.translate(
+        marginX + pipW * 0.5 + (cam.panX * width) / 1080,
+        pipTop + pipH * 0.45 + (cam.panY * width) / 1080
+      );
+      if (cam.rotateDeg) ctx.rotate((cam.rotateDeg * Math.PI) / 180);
       ctx.scale(cam.scale, cam.scale);
       ctx.translate(-(marginX + pipW * 0.5), -(pipTop + pipH * 0.45));
       drawVideoCoverInRect(ctx, videoSource, videoW, videoH, marginX, pipTop, pipW, pipH);
@@ -726,6 +770,7 @@ function renderCompositeFrame(params: {
 
       ctx.save();
       ctx.translate(width * 0.5 + panX, height * 0.42 + panY);
+      if (cam.rotateDeg) ctx.rotate((cam.rotateDeg * Math.PI) / 180);
       ctx.scale(cam.scale, cam.scale);
       ctx.translate(-width * 0.5, -height * 0.42);
       drawVideoCoverInRect(ctx, videoSource, videoW, videoH, 0, 0, width, height);
@@ -741,7 +786,7 @@ function renderCompositeFrame(params: {
     }
   }
 
-  // LAYER 3A: Overlay Floating Visual Template
+  // LAYER 3A: Overlay Floating Motion Graphic
   if (isOverlayMotion && motion) {
     drawNativeVisualTemplate();
   }
@@ -761,6 +806,27 @@ function renderCompositeFrame(params: {
       fullscreenMotion: isFullscreenMotion,
       fullscreenBgColor: motion?.bgColor,
       animationOverride: activeSeg.captionAnimation,
+    });
+  }
+
+  // LAYER 3C: Reference Color Grade, Vignette & Runtime Transition/Effect Overlay
+  drawRuntimeVisualEffectOverlay({
+    ctx,
+    width,
+    height,
+    effect: activeSeg?.runtimeEffect || project.style.runtimeEffectRecipe,
+  });
+
+  if (activeSeg) {
+    drawRuntimeTransitionEffect({
+      ctx,
+      width,
+      height,
+      localFrame,
+      transition: activeSeg.runtimeTransition,
+      fallbackType: activeSeg.transitionIn,
+      primaryAccent: project.style.primaryAccent,
+      secondaryAccent: project.style.secondaryAccent,
     });
   }
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, Sparkles, Trash2, Upload } from 'lucide-react';
+import { Film, Image as ImageIcon, Loader2, Sparkles, Trash2, Upload } from 'lucide-react';
 import { apiUrl, parseApiJson } from '../lib/apiClient';
 import { buildStyledVectorFallback } from '../lib/motionFallback';
 import { DEFAULT_STYLE_DNA, RuntimeMotionCode, StyleDNA, TimelineSegment } from '../types/timeline';
@@ -23,6 +23,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
 
   const [aiBrief, setAiBrief] = useState(defaultBrief);
   const [imageQuery, setImageQuery] = useState(segment.runtimeMotion?.mediaQuery || '');
+  const [videoQuery, setVideoQuery] = useState('');
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const uploadImgRef = useRef<HTMLInputElement>(null);
@@ -35,8 +36,14 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
         'Animated motion illustration'
     );
     setImageQuery(segment.runtimeMotion?.mediaQuery || '');
+    setVideoQuery('');
     setGenError(null);
-  }, [segment.id, segment.runtimeMotion?.headline, segment.runtimeMotion?.label]);
+  }, [
+    segment.id,
+    segment.runtimeMotion?.headline,
+    segment.runtimeMotion?.label,
+    segment.runtimeMotion?.mediaQuery,
+  ]);
 
   const motion: RuntimeMotionCode =
     segment.runtimeMotion ||
@@ -76,6 +83,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
           segment,
           brief: aiBrief.trim(),
           imageQuery: imageQuery.trim() || undefined,
+          videoQuery: videoQuery.trim() || undefined,
           style,
         }),
       });
@@ -153,7 +161,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
         </button>
       </div>
 
-      {/* Bespoke AI Motion Graphics + Blended Photo Generator */}
+      {/* Real AI Motion Graphics + Nano Banana Image + Open-Source B-Roll */}
       <form
         onSubmit={handleRegenerateMotion}
         className="rounded-2xl border border-[#5546FF]/35 bg-[#F4F2FF] p-3 space-y-2"
@@ -161,27 +169,47 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-[#5546FF]">
             <Sparkles className="h-3 w-3" />
-            AI Motion Graphics + Subject Photo
+            AI Motion • Nano Banana • B-Roll
           </span>
           <span className="rounded-full bg-[#BFFF0A] border border-[#17143A] px-2 py-0.5 text-[9px] font-black text-[#17143A]">
-            AI Custom
+            Gemini + Banana
           </span>
         </div>
 
-        <input
-          type="text"
-          value={imageQuery}
-          onChange={(e) => setImageQuery(e.target.value)}
-          placeholder="Optional photo keyword (e.g. macbook desk, coffee cup)"
-          className="w-full rounded-xl border border-[#17143A]/15 bg-white/90 px-2.5 py-1.5 text-[11px] text-[#17143A] focus:border-[#5546FF] focus:outline-none"
-        />
+        <div className="space-y-1">
+          <label className="flex items-center gap-1 text-[9px] font-extrabold uppercase text-[#6B645C]">
+            <ImageIcon className="h-2.5 w-2.5 text-[#5546FF]" />
+            Nano Banana AI Image Prompt (Optional)
+          </label>
+          <input
+            type="text"
+            value={imageQuery}
+            onChange={(e) => setImageQuery(e.target.value)}
+            placeholder="e.g. sleek golden coin, neon smartphone dashboard"
+            className="w-full rounded-xl border border-[#17143A]/15 bg-white/90 px-2.5 py-1.5 text-[11px] text-[#17143A] focus:border-[#5546FF] focus:outline-none"
+          />
+        </div>
 
-        <div className="flex gap-1.5">
+        <div className="space-y-1">
+          <label className="flex items-center gap-1 text-[9px] font-extrabold uppercase text-[#6B645C]">
+            <Film className="h-2.5 w-2.5 text-[#5546FF]" />
+            Open-Source Stock B-Roll Keyword (Optional)
+          </label>
+          <input
+            type="text"
+            value={videoQuery}
+            onChange={(e) => setVideoQuery(e.target.value)}
+            placeholder="e.g. ocean aerial, coffee pouring, neon cyber loop"
+            className="w-full rounded-xl border border-[#17143A]/15 bg-white/90 px-2.5 py-1.5 text-[11px] text-[#17143A] focus:border-[#5546FF] focus:outline-none"
+          />
+        </div>
+
+        <div className="flex gap-1.5 pt-0.5">
           <input
             type="text"
             value={aiBrief}
             onChange={(e) => setAiBrief(e.target.value)}
-            placeholder="Describe motion graphic (e.g. rising growth chart, rocket)"
+            placeholder="Motion brief (e.g. rising growth chart, kinetic badge)"
             className="flex-1 rounded-xl border border-[#17143A]/20 bg-white px-2.5 py-1.5 text-xs text-[#17143A] focus:border-[#5546FF] focus:outline-none"
           />
           <button
@@ -198,7 +226,7 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <input
             ref={uploadImgRef}
             type="file"
@@ -214,26 +242,57 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
             className="inline-flex items-center gap-1 rounded-lg border border-[#17143A]/20 bg-white px-2.5 py-1 text-[10px] font-bold text-[#17143A] hover:bg-[#BFFF0A] cursor-pointer"
           >
             <Upload className="h-3 w-3" />
-            {motion.imageUrl ? 'Swap Photo' : 'Attach Photo'}
+            {motion.imageUrl ? 'Swap Custom Photo' : 'Attach Photo'}
           </button>
-          {motion.imageUrl && (
-            <button
-              type="button"
-              onClick={() =>
-                updateMotion({
-                  imageUrl: undefined,
-                  aiScene: motion.aiScene
-                    ? { ...motion.aiScene, photoLayout: 'none' }
-                    : undefined,
-                })
-              }
-              className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FF5A3C] hover:underline cursor-pointer"
-            >
-              <Trash2 className="h-3 w-3" />
-              Remove Photo
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {motion.imageUrl && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateMotion({
+                    imageUrl: undefined,
+                    aiScene: motion.aiScene
+                      ? { ...motion.aiScene, photoLayout: 'none' }
+                      : undefined,
+                  })
+                }
+                className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FF5A3C] hover:underline cursor-pointer"
+              >
+                <Trash2 className="h-3 w-3" />
+                Remove Image
+              </button>
+            )}
+            {motion.videoBrollUrl && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateMotion({
+                    videoBrollUrl: undefined,
+                  })
+                }
+                className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FF5A3C] hover:underline cursor-pointer"
+              >
+                <Trash2 className="h-3 w-3" />
+                Remove B-Roll
+              </button>
+            )}
+          </div>
         </div>
+
+        {(motion.imageUrl || motion.videoBrollUrl) && (
+          <div className="flex flex-wrap gap-1 pt-0.5 text-[9px] font-bold">
+            {motion.imageUrl && (
+              <span className="rounded-full bg-[#FF7BCA]/25 border border-[#17143A]/20 px-2 py-0.5 text-[#17143A]">
+                Nano Banana Image Ready
+              </span>
+            )}
+            {motion.videoBrollUrl && (
+              <span className="rounded-full bg-[#7FE3FF]/40 border border-[#17143A]/20 px-2 py-0.5 text-[#17143A]">
+                Open-Source Video Ready
+              </span>
+            )}
+          </div>
+        )}
 
         {genError && <p className="text-[10px] font-bold text-[#FF5A3C]">{genError}</p>}
       </form>

@@ -506,8 +506,8 @@ export function composeCustomBgmBlobUrl(spec: CustomBgmSpec): string {
 }
 
 /**
- * Ensures any project returned by Vercel Serverless (which doesn't write audio WAVs to disk)
- * or restored from localStorage has valid live `blob:` audio URLs ready for playback & MP4 export.
+ * Ensures any project returned by Vercel Serverless or restored from storage retains
+ * valid Open-Source BGM/SFX streams and uses synthetic WebAudio BGM fallback only if offline.
  */
 export function hydrateProjectBrowserAudio(project: ReelProject): ReelProject {
   const bgmEnabled = project.style.bgmEnabled !== false;
@@ -524,22 +524,8 @@ export function hydrateProjectBrowserAudio(project: ReelProject): ReelProject {
       ? composeCustomBgmBlobUrl(project.customBgmSpec)
       : project.customBgmUrl;
 
-  const segments = project.segments.map((seg) => ({
-    ...seg,
-    transitionIn: 'none' as const,
-    customSfxUrl: undefined,
-    customSfxSpec: undefined,
-  }));
-
   return {
     ...project,
-    style: {
-      ...project.style,
-      preferredTransition: 'none',
-      sfxEnabled: false,
-      sfxVolume: 0,
-    },
     customBgmUrl,
-    segments,
   };
 }

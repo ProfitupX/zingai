@@ -1,8 +1,13 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import {
+  AbsoluteFill,
+  OffthreadVideo,
+  interpolate,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion';
 import { drawAiMotionSceneToCanvas } from '../../lib/aiMotionRenderer';
 import { apiUrl } from '../../lib/apiClient';
-import { drawVisualTemplateToCanvas } from '../../lib/visualTemplateEngine';
 import { DEFAULT_STYLE_DNA, RuntimeMotionCode, StyleDNA } from '../../types/timeline';
 
 interface RuntimeMotionFrameProps {
@@ -85,6 +90,8 @@ export const RuntimeMotionFrame: React.FC<RuntimeMotionFrameProps> = ({
 
   const hasLegacyHtmlOnly = Boolean(!motion.aiScene && motion.html && motion.html.trim());
   const primaryImageUrl = resolveMediaAsset(motion.imageUrl, mediaBaseUrl);
+  const brollVideoUrl = resolveMediaAsset(motion.videoBrollUrl, mediaBaseUrl);
+  const hasBrollBackdrop = Boolean(brollVideoUrl && !primaryImageUrl);
   const [primaryImg, setPrimaryImg] = useState<HTMLImageElement | null>(null);
 
   useEffect(() => {
@@ -118,32 +125,18 @@ export const RuntimeMotionFrame: React.FC<RuntimeMotionFrameProps> = ({
     if (!ctx) return;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (motion.aiScene || !motion.templateId) {
-      drawAiMotionSceneToCanvas({
-        ctx,
-        width: canvas.width,
-        height: canvas.height,
-        progress,
-        durationSec,
-        motion,
-        style,
-        primaryMedia: primaryImg,
-      });
-    } else {
-      drawVisualTemplateToCanvas({
-        ctx,
-        width: canvas.width,
-        height: canvas.height,
-        progress,
-        durationSec,
-        motion,
-        style,
-        primaryMedia: primaryImg,
-        primaryMediaW: primaryImg?.naturalWidth || 720,
-        primaryMediaH: primaryImg?.naturalHeight || 720,
-      });
-    }
-  }, [hasLegacyHtmlOnly, progress, durationSec, motion, style, primaryImg]);
+    drawAiMotionSceneToCanvas({
+      ctx,
+      width: canvas.width,
+      height: canvas.height,
+      progress,
+      durationSec,
+      motion,
+      style,
+      primaryMedia: primaryImg,
+      transparentBg: hasBrollBackdrop,
+    });
+  }, [hasLegacyHtmlOnly, hasBrollBackdrop, progress, durationSec, motion, style, primaryImg]);
 
   const scopeClass = useMemo(
     () => `rm-scope-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`,
@@ -184,6 +177,40 @@ export const RuntimeMotionFrame: React.FC<RuntimeMotionFrameProps> = ({
         pointerEvents: 'none',
       }}
     >
+      {hasBrollBackdrop && brollVideoUrl && !isOverlay && (
+        <div
+          style={{
+            position: 'absolute',
+            left: splitPip ? '44px' : 0,
+            right: splitPip ? '44px' : 0,
+            top: splitPip ? '40px' : 0,
+            height: splitPip ? '49%' : '100%',
+            borderRadius: splitPip ? '36px' : '0px',
+            overflow: 'hidden',
+            boxShadow: splitPip ? '0 14px 36px rgba(0,0,0,0.35)' : undefined,
+          }}
+        >
+          <OffthreadVideo
+            src={brollVideoUrl}
+            muted
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transform: `scale(${subtleCam})`,
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background:
+                'linear-gradient(180deg, rgba(10,10,18,0.22) 0%, rgba(10,10,18,0.48) 100%)',
+            }}
+          />
+        </div>
+      )}
+
       {hasLegacyHtmlOnly ? (
         <>
           <style>{safeCss}</style>

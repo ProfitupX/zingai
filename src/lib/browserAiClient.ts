@@ -13,14 +13,14 @@ export interface ServerlessAnalyzeParams {
   languageId: string;
   customLanguageName?: string;
   captionMode: CaptionMode;
-  editingStyleId: string;
+  editingStyleId?: string;
   style: StyleDNA;
   removeSilences: boolean;
 }
 
 /**
- * Extracts 4 compact 360x640 JPEG frames in-browser and sends them to /api/style/extract
- * so any SaaS user on Vercel (mobile or laptop) can clone a custom Reference Reel style.
+ * Extracts 6 representative 360x640 JPEG frames from the user's Reference Reel
+ * so AI clones captions, cut angles, colors, transitions, effects & visual style 1:1.
  */
 export async function extractReferenceStyleInBrowser(file: File): Promise<StyleDNA> {
   const objUrl = URL.createObjectURL(file);
@@ -38,7 +38,7 @@ export async function extractReferenceStyleInBrowser(file: File): Promise<StyleD
     });
 
     const dur = Math.max(1, video.duration || 10);
-    const ratios = [0.15, 0.38, 0.62, 0.84];
+    const ratios = [0.08, 0.24, 0.42, 0.58, 0.76, 0.9];
     const canvas = document.createElement('canvas');
     canvas.width = 360;
     canvas.height = 640;
@@ -82,11 +82,10 @@ export async function extractReferenceStyleInBrowser(file: File): Promise<StyleD
 }
 
 /**
- * Pure Vercel-compatible analysis flow (2 lightweight AI calls + fast real photo/B-roll lookup):
- * 1. Extract 12kHz WAV + silence windows natively in browser (< 2 MB).
- * 2. Call /api/captions for Verbatim Romanized ASR + Editorial Cuts + Template picks.
- * 3. Call /api/motion to craft bespoke AI motion graphics (HTML/SVG/CSS) + blended real Photos.
- * 4. Synthesize bespoke BGM & SFX WAV blobs directly in browser Web Audio.
+ * Serverless SaaS editing flow:
+ * 1. Extract 12kHz WAV + silence windows natively in browser.
+ * 2. Call /api/captions for Verbatim ASR + Reference-matched Cuts, Camera Angles & Runtime Transitions.
+ * 3. Call /api/motion (AI Motion + Nano Banana Images + Open-Source B-Roll Video), /api/bgm, and /api/sfx in parallel.
  */
 export async function analyzeVideoWithServerlessPipeline(
   params: ServerlessAnalyzeParams
@@ -134,6 +133,8 @@ export async function analyzeVideoWithServerlessPipeline(
     project: ReelProject;
     motionBriefs?: Record<string, string>;
     motionImageQueries?: Record<string, string>;
+    motionVideoQueries?: Record<string, string>;
+    sfxQueries?: Record<string, string>;
   }>(capRes, 'Video analysis failed');
 
   let finalProject: ReelProject = {
@@ -143,7 +144,10 @@ export async function analyzeVideoWithServerlessPipeline(
   };
 
   const motionSegs = finalProject.segments.filter((s) => s.type === 'motion_highlight');
-  const bgmMood = finalProject.customBgmSpec?.moodLabel || 'chill lofi instrumental';
+  const bgmMood =
+    finalProject.style.bgmMoodHint ||
+    finalProject.customBgmSpec?.moodLabel ||
+    'chill lofi instrumental';
 
   const fetchOpenSourceBgmUrl = async (): Promise<string | undefined> => {
     if (finalProject.style.bgmEnabled === false || finalProject.customBgmUrl) {
@@ -170,38 +174,78 @@ export async function analyzeVideoWithServerlessPipeline(
 
   const fetchMotionScenes = async (): Promise<Record<string, TimelineSegment['runtimeMotion']>> => {
     if (motionSegs.length === 0) return {};
-    try {
-      const motionRes = await fetch(apiUrl('/api/motion'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          segments: motionSegs,
-          briefs: capData.motionBriefs || {},
-          imageQueries: capData.motionImageQueries || {},
-          style: finalProject.style,
-        }),
-      });
-      if (motionRes.ok) {
-        const motionData = await parseApiJson<{
-          scenesById?: Record<string, TimelineSegment['runtimeMotion']>;
-        }>(motionRes, 'Visual media lookup failed');
-        return motionData.scenesById || {};
-      }
-    } catch {
-      // Populate clean local visual fallback below
-    }
-    return {};
+    const motionRes = await fetch(apiUrl('/api/motion'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        segments: motionSegs,
+        briefs: capData.motionBriefs || {},
+        imageQueries: capData.motionImageQueries || {},
+        videoQueries: capData.motionVideoQueries || {},
+        style: finalProject.style,
+      }),
+    });
+    const motionData = await parseApiJson<{
+      scenesById?: Record<string, TimelineSegment['runtimeMotion']>;
+    }>(motionRes, 'AI motion / Nano Banana generation failed');
+    return motionData.scenesById || {};
   };
 
-  const [resolvedBgmUrl, scenesById] = await Promise.all([
+  const fetchBeatSfxMap = async (): Promise<Map<string, string>> => {
+    const out = new Map<string, string>();
+    if (finalProject.style.sfxEnabled === false) return out;
+
+    const sfxQueries = capData.sfxQueries || {};
+    const targetSegs = finalProject.segments
+      .filter(
+        (s) =>
+          s.type === 'motion_highlight' ||
+          (s.runtimeTransition && s.runtimeTransition.kind !== 'none') ||
+          s.transitionIn !== 'none'
+      )
+      .slice(0, 4);
+
+    await Promise.all(
+      targetSegs.map(async (seg, idx) => {
+        try {
+          const q =
+            sfxQueries[seg.id] ||
+            finalProject.style.sfxMoodHint ||
+            'fast whoosh transition';
+          const res = await fetch(
+            apiUrl(`/api/sfx?q=${encodeURIComponent(q)}&seed=${encodeURIComponent(`${finalProject.id}_${idx}`)}`)
+          );
+          if (res.ok) {
+            const d = await res.json();
+            if (d?.sfxUrl) out.set(seg.id, d.sfxUrl);
+          }
+        } catch {
+          // Ignore optional per-beat SFX error
+        }
+      })
+    );
+    return out;
+  };
+
+  const [resolvedBgmUrl, scenesById, sfxMap] = await Promise.all([
     fetchOpenSourceBgmUrl(),
     fetchMotionScenes(),
+    fetchBeatSfxMap(),
   ]);
 
   if (resolvedBgmUrl) {
     finalProject = {
       ...finalProject,
       customBgmUrl: resolvedBgmUrl,
+    };
+  }
+
+  if (sfxMap.size > 0) {
+    finalProject = {
+      ...finalProject,
+      segments: finalProject.segments.map((seg) =>
+        sfxMap.has(seg.id) ? { ...seg, customSfxUrl: sfxMap.get(seg.id) } : seg
+      ),
     };
   }
 

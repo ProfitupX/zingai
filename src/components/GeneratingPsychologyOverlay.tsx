@@ -6,22 +6,22 @@ const PSYCHOLOGY_STAGES = [
   {
     icon: Scissors,
     title: '01 • Polishing Your Raw Take First',
-    desc: 'Removing silences, "uhh/ahh" fillers, repeated words & retakes so speech flows smoothly...',
+    desc: 'Removing silences, "uhh/ahh" fillers, repeated words & retakes so speech flows cleanly...',
   },
   {
     icon: Sparkles,
-    title: '02 • Matching Creator Edit Pacing',
-    desc: 'Selecting rhythm cuts, mixed caption typography weights & dynamic caption timing...',
+    title: '02 • Cloning Reference Style DNA',
+    desc: 'Applying your reference caption placement, typography mix, camera cut angles & transitions...',
   },
   {
     icon: Film,
-    title: '03 • Designing Animated Motion & Visuals',
-    desc: 'Creating custom animated visuals, charts & split-screen scenes matched to your story...',
+    title: '03 • Generating AI Visuals & B-Roll',
+    desc: 'Creating custom AI motion graphics, Nano Banana imagery & open-source video cutaways...',
   },
   {
     icon: Music,
-    title: '04 • Mixing Unique Audio & SFX',
-    desc: 'Generating a clean background soundtrack & transition sound cues tailored for this video...',
+    title: '04 • Mixing Open-Source BGM & SFX',
+    desc: 'Layering reference-matched open-source soundtrack & beat sound cues...',
   },
 ];
 

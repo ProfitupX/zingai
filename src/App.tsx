@@ -26,7 +26,6 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { CaptionTemplateGallery } from './components/CaptionTemplateGallery';
 import { AiEditPromptBar } from './components/AiEditPromptBar';
 import { ExportModal } from './components/ExportModal';
 import { GeneratingPsychologyOverlay } from './components/GeneratingPsychologyOverlay';
@@ -78,17 +77,57 @@ const AdminPanelPage = React.lazy(() =>
 );
 import { SettingsPage } from './pages/SettingsPage';
 import { ReelComposition } from './remotion/ReelComposition';
-import { applyMixStylesToWords, CaptionTemplate } from './types/captionTemplates';
 import {
   CaptionAnimationStyle,
   CaptionMode,
+  ColorGradeProfile,
   DEFAULT_STYLE_DNA,
   ReelProject,
   StyleDNA,
   TimelineSegment,
+  TransitionType,
 } from './types/timeline';
 
-type InspectorTab = 'templates' | 'words' | 'motion';
+type InspectorTab = 'words' | 'motion';
+
+const CAPTION_ANIM_OPTIONS: Array<{ id: CaptionAnimationStyle; label: string }> = [
+  { id: 'spring_pop', label: 'Spring Pop' },
+  { id: 'slide_up', label: 'Slide Up' },
+  { id: 'karaoke_glow', label: 'Karaoke Glow' },
+  { id: 'bounce_drop', label: 'Bounce Drop' },
+  { id: 'blur_reveal', label: 'Blur Reveal' },
+  { id: 'type_snap', label: 'Typewriter Snap' },
+  { id: 'wave_float', label: 'Wave Float' },
+  { id: 'rotate_tilt', label: 'Rotate Tilt' },
+  { id: 'wipe_left', label: 'Wipe Reveal' },
+  { id: 'slam_zoom', label: 'Slam Impact' },
+];
+
+const RUNTIME_TRANSITION_OPTIONS: Array<{ id: TransitionType; label: string }> = [
+  { id: 'none', label: 'Hard Cut (None)' },
+  { id: 'whip_pan_blur', label: 'Whip Pan Blur' },
+  { id: 'film_burn_sweep', label: 'Film Burn Sweep' },
+  { id: 'chromatic_shift', label: 'RGB Chromatic Shift' },
+  { id: 'iris_wipe', label: 'Iris Circle Wipe' },
+  { id: 'shutter_blink', label: 'Camera Shutter Blink' },
+  { id: 'zoom_burst', label: 'Zoom Burst' },
+  { id: 'whip_zoom', label: 'Whip Zoom' },
+  { id: 'flash_cut', label: 'Flash White Cut' },
+  { id: 'light_sweep', label: 'Light Sweep' },
+  { id: 'accent_wipe', label: 'Accent Swipe' },
+  { id: 'slide_up_card', label: 'Slide Up' },
+  { id: 'glitch_cut', label: 'Digital Glitch Cut' },
+];
+
+const COLOR_GRADE_OPTIONS: Array<{ id: ColorGradeProfile; label: string }> = [
+  { id: 'neutral', label: 'Natural (Neutral)' },
+  { id: 'warm_film', label: 'Warm Film' },
+  { id: 'teal_orange', label: 'Teal & Orange Cinema' },
+  { id: 'vibrant_pop', label: 'Vibrant Pop' },
+  { id: 'high_contrast', label: 'High Contrast Crisp' },
+  { id: 'moody_dark', label: 'Moody Dark' },
+  { id: 'neon_cyber', label: 'Neon Cyber' },
+];
 
 const HASH_TO_ROUTE: Record<string, SaasRoute> = {
   '': 'home',
@@ -132,9 +171,24 @@ function createDemoProject(style: StyleDNA, languageId: string): ReelProject {
     sourceDurationSec: 6,
     languageId,
     captionMode: 'spoken_romanized',
-    style: { ...style },
+    style: {
+      ...style,
+      referenceClone: style.referenceClone || {
+        enabled: true,
+        allowedWordStyles: [
+          'regular',
+          'bold',
+          'highlight_box',
+          'lime_sticker',
+          'serif_italic',
+          'underline',
+          'script',
+          'pink_glow',
+        ],
+      },
+    },
     rawMaterialsPlan:
-      '2 short (2s-3s) runtime HTML/CSS/SVG motion highlights + custom caption typography templates.',
+      '2 short (2s-3s) runtime AI motion highlights + reference-cloned kinetic mixed typography.',
     segments: [
       {
         id: 'demo_1',
@@ -241,11 +295,10 @@ export function App() {
   const [undoStack, setUndoStack] = useState<ReelProject[]>([]);
   const [redoStack, setRedoStack] = useState<ReelProject[]>([]);
   const [selectedSegId, setSelectedSegId] = useState<string | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('templates');
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('words');
   const [languageId, setLanguageId] = useState<string>('tanglish');
   const [customLanguageName, setCustomLanguageName] = useState<string>('');
   const [captionMode, setCaptionMode] = useState<CaptionMode>('spoken_romanized');
-  const [editingStyleId, setEditingStyleId] = useState<string>('auto_ai_best');
   const [selectedStyle, setSelectedStyle] = useState<StyleDNA>({ ...DEFAULT_STYLE_DNA });
   const [removeSilences, setRemoveSilences] = useState(true);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -262,6 +315,8 @@ export function App() {
     'preview'
   );
   const [isUploadingBgm, setIsUploadingBgm] = useState(false);
+  const [sfxQueryDraft, setSfxQueryDraft] = useState('whoosh transition');
+  const [isFetchingSfx, setIsFetchingSfx] = useState(false);
   const bgmInputRef = useRef<HTMLInputElement>(null);
 
   const playerRef = useRef<PlayerRef>(null);
@@ -405,32 +460,6 @@ export function App() {
     }
   };
 
-  const handleApplyCaptionTemplate = (tpl: CaptionTemplate) => {
-    const nextStyle: StyleDNA = {
-      ...selectedStyle,
-      captionXPct: 50,
-      captionYPct: DEFAULT_STYLE_DNA.captionYPct,
-      captionAlign: 'center',
-      ...tpl.patch,
-      referenceClone: undefined,
-    };
-    setSelectedStyle(nextStyle);
-    if (!project) return;
-
-    // Restyle EVERY segment's words using this template's multi-style mix palette
-    const updatedSegments = project.segments.map((seg) => ({
-      ...seg,
-      captionAnimation: tpl.patch.captionAnimation,
-      words: applyMixStylesToWords(seg.words, tpl),
-    }));
-
-    commitProjectEdit({
-      ...project,
-      style: nextStyle,
-      segments: updatedSegments,
-    });
-  };
-
   const handleChangeGlobalAnimation = (anim: CaptionAnimationStyle) => {
     const nextStyle = { ...selectedStyle, captionAnimation: anim };
     setSelectedStyle(nextStyle);
@@ -462,6 +491,7 @@ export function App() {
         extractedStyle = data.style;
       }
       handleSelectStyle(extractedStyle);
+      setInspectorTab('words');
       if (user) {
         await saveStylePresetToSupabase(user.id, extractedStyle);
         if (profile) {
@@ -485,6 +515,14 @@ export function App() {
 
   const handleUploadFile = async (file: File) => {
     setErrorMsg(null);
+
+    if (!selectedStyle.referenceClone?.enabled) {
+      setErrorMsg(
+        'Please upload or select a Reference Reel in Step 01 first so AI can clone your style.'
+      );
+      setMobileStudioTab('upload');
+      return;
+    }
 
     if (IS_SAAS_PRODUCTION) {
       const rawSec = await readFileVideoDurationSec(file);
@@ -510,7 +548,7 @@ export function App() {
           languageId,
           customLanguageName: customLanguageName.trim() || undefined,
           captionMode,
-          editingStyleId,
+          editingStyleId: 'reference_clone',
           style: selectedStyle,
           removeSilences,
         });
@@ -522,7 +560,7 @@ export function App() {
           formData.append('customLanguageName', customLanguageName.trim());
         }
         formData.append('captionMode', captionMode);
-        formData.append('editingStyleId', editingStyleId);
+        formData.append('editingStyleId', 'reference_clone');
         formData.append('styleJson', JSON.stringify(selectedStyle));
         formData.append('removeSilences', String(removeSilences));
 
@@ -597,7 +635,7 @@ export function App() {
           languageId,
           customLanguageName: customLanguageName.trim() || undefined,
           captionMode,
-          editingStyleId,
+          editingStyleId: 'reference_clone',
           style: selectedStyle,
           removeSilences,
         });
@@ -616,7 +654,7 @@ export function App() {
             languageId,
             customLanguageName: customLanguageName.trim() || undefined,
             captionMode,
-            editingStyleId,
+            editingStyleId: 'reference_clone',
             style: selectedStyle,
             removeSilences,
           }),
@@ -739,6 +777,27 @@ export function App() {
       setErrorMsg(err instanceof Error ? err.message : 'Song upload failed');
     } finally {
       setIsUploadingBgm(false);
+    }
+  };
+
+  const handleFetchSegmentSfx = async (seg: TimelineSegment, query: string) => {
+    const q = query.trim() || 'whoosh transition';
+    setIsFetchingSfx(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(
+        apiUrl(`/api/sfx?q=${encodeURIComponent(q)}&seed=${encodeURIComponent(seg.id + '-' + Date.now())}`)
+      );
+      const data = await parseApiJson<{ sfxUrl?: string }>(res, 'Open-source SFX lookup failed');
+      if (!data.sfxUrl) throw new Error('No open-source SFX found');
+      updateSegment({
+        ...seg,
+        customSfxUrl: data.sfxUrl,
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Open-source SFX lookup failed');
+    } finally {
+      setIsFetchingSfx(false);
     }
   };
 
@@ -1160,7 +1219,15 @@ export function App() {
         <DashboardPage
           onNavigate={switchPage}
           onOpenProjectInStudio={handleOpenClipInStudio}
-          onApplyPresetInStudio={(s) => handleSelectStyle(s)}
+          onApplyPresetInStudio={(s) =>
+            handleSelectStyle({
+              ...s,
+              referenceClone: s.referenceClone || {
+                enabled: true,
+                allowedWordStyles: ['regular', 'bold', 'highlight_box', 'serif_italic'],
+              },
+            })
+          }
         />
       ) : route === 'big_video' ? (
         <BigVideoComingSoonPage onNavigate={switchPage} />
@@ -1228,8 +1295,6 @@ export function App() {
             onCustomLanguageNameChange={setCustomLanguageName}
             captionMode={captionMode}
             onCaptionModeChange={setCaptionMode}
-            editingStyleId={editingStyleId}
-            onEditingStyleIdChange={setEditingStyleId}
             selectedStyle={selectedStyle}
             onSelectStyle={handleSelectStyle}
             savedStyles={savedStyles}
@@ -1243,8 +1308,6 @@ export function App() {
             isExtractingStyle={isExtractingStyle}
             onUploadFile={handleUploadFile}
             onUploadReferenceStyle={handleUploadReferenceStyle}
-            onLoadDemo={handleLoadDemo}
-            hasProject={Boolean(project)}
           />
 
           {errorMsg && (
@@ -1278,17 +1341,17 @@ export function App() {
             <div className="flex-1 flex flex-col items-center justify-center">
               <div className="relative w-full max-w-2xl rounded-[28px] overflow-hidden border-2 border-[#17143A] bg-[#5546FF] text-white p-6 sm:p-8 shadow-[6px_6px_0px_#17143A]">
                 <div className="inline-flex items-center gap-1.5 rounded-full border border-[#17143A] bg-[#BFFF0A] px-3 py-1 text-[10px] font-black uppercase tracking-wider text-[#17143A]">
-                  <VarenBurstIcon className="w-3 h-3" color="#17143A" /> Free Studio Preview
+                  <VarenBurstIcon className="w-3 h-3" color="#17143A" /> 100% Real AI • Zero Templates
                 </div>
                 <h2 className="mt-4 font-varen-display text-3xl sm:text-5xl uppercase leading-[0.94]">
-                  CAPTIONS &amp; EDITS{' '}
+                  CLONE ANY{' '}
                   <span className="font-editorial-serif italic font-bold lowercase text-[#FF7BCA]">
-                    tailored
+                    reference
                   </span>{' '}
-                  TO YOUR TAKE.
+                  REEL STYLE.
                 </h2>
                 <p className="mt-3 max-w-lg text-xs sm:text-sm text-white/90 leading-relaxed font-medium">
-                  Upload up to 60s of raw footage — ZingAI trims silences &amp; stutters, matches dynamic edit pacing, adds visuals &amp; audio, and gives you a free live preview before export.
+                  Upload your Reference Reel in Step 01, then drop up to 60s of raw talking footage — ZingAI clones exact captions, cut angles, runtime transitions, Nano Banana visuals &amp; open-source audio.
                 </p>
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -1298,7 +1361,7 @@ export function App() {
                     className="inline-flex items-center gap-2 rounded-full border-2 border-[#17143A] bg-[#BFFF0A] px-5 py-2.5 text-xs font-black text-[#17143A] shadow-[3px_3px_0px_#17143A] hover:bg-[#d2ff4d] transition cursor-pointer"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    Preview Interactive Demo
+                    Preview Cloned Showcase
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                   <button
@@ -1306,7 +1369,7 @@ export function App() {
                     onClick={() => setMobileStudioTab('upload')}
                     className="lg:hidden inline-flex items-center gap-2 rounded-full border-2 border-white/40 bg-[#4335E0] px-4 py-2.5 text-xs font-bold text-white cursor-pointer"
                   >
-                    Upload Clip →
+                    Upload Reference →
                   </button>
                   <span className="rounded-full bg-white/15 border border-white/25 px-3 py-1.5 text-[11px] font-bold text-white">
                     Max 60s Clip • 30+ Languages
@@ -1324,10 +1387,10 @@ export function App() {
                   </div>
                   <div className="rounded-2xl border-2 border-[#17143A] bg-[#7FE3FF] p-3.5 shadow-[3px_3px_0px_#17143A]">
                     <span className="inline-block rounded-full bg-white px-2.5 py-0.5 text-[10px] font-black uppercase">
-                      Smart Visuals →
+                      AI + Banana + CC →
                     </span>
                     <div className="mt-2 font-editorial-serif italic text-base font-bold">
-                      Motion + Unique Audio
+                      Motion + Visuals + Audio
                     </div>
                   </div>
                   <div className="rounded-2xl border-2 border-[#17143A] bg-[#BFFF0A] p-3.5 shadow-[3px_3px_0px_#17143A]">
@@ -1463,26 +1526,25 @@ export function App() {
           )}
         </main>
 
-        {/* Right Inspector with 3 Separate Clean Tabs: Templates | Words | Motion & Cut */}
+        {/* Right Inspector with 2 Clean Tabs: Style & Words | Motion, FX & Cuts */}
         <aside
           className={`${
             mobileStudioTab === 'inspector' ? 'flex' : 'hidden'
           } lg:flex w-full lg:w-92 shrink-0 border-t-2 lg:border-t-0 lg:border-l-2 border-[#17143A] bg-white flex-col lg:overflow-hidden`}
         >
           {/* Inspector Mode Tabs */}
-          <div className="grid grid-cols-3 gap-1 border-b border-[#E5DDD3] bg-[#FAF6F0] p-2 shrink-0">
+          <div className="grid grid-cols-2 gap-1 border-b border-[#E5DDD3] bg-[#FAF6F0] p-2 shrink-0">
             {(
               [
-                { id: 'templates', label: 'Templates' },
-                { id: 'words', label: 'Words' },
-                { id: 'motion', label: 'Motion & Cut' },
+                { id: 'words', label: 'Style & Words' },
+                { id: 'motion', label: 'Motion, FX & Cuts' },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setInspectorTab(tab.id)}
-                className={`rounded-full py-1.5 text-[11px] font-bold transition ${
+                className={`rounded-full py-1.5 text-[11px] font-bold transition cursor-pointer ${
                   inspectorTab === tab.id
                     ? 'bg-[#121114] text-white'
                     : 'text-[#57524C] hover:bg-[#EDE6DC]'
@@ -1499,7 +1561,7 @@ export function App() {
               <div className="rounded-2xl border border-[#E5DDD3] bg-[#FAF6F0] p-3 space-y-2.5">
                 <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#121114]">
                   <Sliders className="h-3.5 w-3.5 text-[#6B2CF5]" />
-                  Placement & Audio Mix
+                  Placement &amp; Open-Source Audio
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
@@ -1544,7 +1606,7 @@ export function App() {
                 </div>
 
                 <div className="space-y-2 pt-2 border-t border-[#E5DDD3]">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#121114] cursor-pointer">
                       <input
                         type="checkbox"
@@ -1565,6 +1627,21 @@ export function App() {
                           : project.customBgmUrl
                             ? 'Open-Source BGM'
                             : 'BGM Audio'}
+                    </label>
+
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#121114] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={project.style.sfxEnabled}
+                        onChange={(e) =>
+                          setProject({
+                            ...project,
+                            style: { ...project.style, sfxEnabled: e.target.checked },
+                          })
+                        }
+                        className="h-3.5 w-3.5 accent-[#6B2CF5]"
+                      />
+                      Open-Source SFX
                     </label>
                   </div>
 
@@ -1648,26 +1725,110 @@ export function App() {
               </div>
             )}
 
-            {/* Tab 1: Caption Templates & 10 Animations */}
-            {inspectorTab === 'templates' && (
-              <CaptionTemplateGallery
-                currentStyle={project?.style || selectedStyle}
-                onApplyTemplate={handleApplyCaptionTemplate}
-                onChangeAnimation={handleChangeGlobalAnimation}
-              />
+            {/* Tab 1: Reference Cloned DNA Style + Words Typography Editor */}
+            {inspectorTab === 'words' && (
+              <div className="space-y-4">
+                {project && (
+                  <div className="rounded-2xl border border-[#5546FF]/35 bg-[#F4F2FF] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#5546FF]">
+                        Reference Style DNA
+                      </span>
+                      <span className="rounded-full bg-[#BFFF0A] border border-[#17143A] px-2 py-0.5 text-[9px] font-black text-[#17143A] truncate max-w-[150px]">
+                        {project.style.presetName}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[9px] font-bold uppercase text-[#6B645C] mb-1">
+                          Caption Animation
+                        </label>
+                        <select
+                          value={project.style.captionAnimation}
+                          onChange={(e) =>
+                            handleChangeGlobalAnimation(e.target.value as CaptionAnimationStyle)
+                          }
+                          className="w-full rounded-xl border border-[#17143A]/20 bg-white px-2 py-1.5 text-[11px] font-bold text-[#17143A]"
+                        >
+                          {CAPTION_ANIM_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[9px] font-bold uppercase text-[#6B645C] mb-1">
+                          Visual Color Grade
+                        </label>
+                        <select
+                          value={project.style.runtimeEffectRecipe?.colorGrade || 'neutral'}
+                          onChange={(e) => {
+                            const nextStyle: StyleDNA = {
+                              ...project.style,
+                              runtimeEffectRecipe: {
+                                ...(project.style.runtimeEffectRecipe || {}),
+                                colorGrade: e.target.value as ColorGradeProfile,
+                              },
+                            };
+                            setSelectedStyle(nextStyle);
+                            commitProjectEdit({ ...project, style: nextStyle });
+                          }}
+                          className="w-full rounded-xl border border-[#17143A]/20 bg-white px-2 py-1.5 text-[11px] font-bold text-[#17143A]"
+                        >
+                          {COLOR_GRADE_OPTIONS.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="flex items-center justify-between rounded-xl border border-[#17143A]/15 bg-white px-2.5 py-1.5 text-[10px] font-bold text-[#17143A]">
+                        <span>Highlight Accent</span>
+                        <input
+                          type="color"
+                          value={project.style.primaryAccent}
+                          onChange={(e) => {
+                            const nextStyle = { ...project.style, primaryAccent: e.target.value };
+                            setSelectedStyle(nextStyle);
+                            setProject({ ...project, style: nextStyle });
+                          }}
+                          className="h-5 w-7 cursor-pointer rounded border border-[#D5C9BC]"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between rounded-xl border border-[#17143A]/15 bg-white px-2.5 py-1.5 text-[10px] font-bold text-[#17143A]">
+                        <span>Caption Ink</span>
+                        <input
+                          type="color"
+                          value={project.style.captionTextColor}
+                          onChange={(e) => {
+                            const nextStyle = { ...project.style, captionTextColor: e.target.value };
+                            setSelectedStyle(nextStyle);
+                            setProject({ ...project, style: nextStyle });
+                          }}
+                          className="h-5 w-7 cursor-pointer rounded border border-[#D5C9BC]"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {selectedSegment ? (
+                  <WordStyleEditor segment={selectedSegment} onChange={updateSegment} />
+                ) : (
+                  <div className="py-12 text-center text-xs text-[#6B645C]">
+                    Upload a Reference Reel + Raw Clip to edit caption words.
+                  </div>
+                )}
+              </div>
             )}
 
-            {/* Tab 2: Words Typography Editor */}
-            {inspectorTab === 'words' &&
-              (selectedSegment ? (
-                <WordStyleEditor segment={selectedSegment} onChange={updateSegment} />
-              ) : (
-                <div className="py-12 text-center text-xs text-[#6B645C]">
-                  Upload a video or load Demo to edit caption words.
-                </div>
-              ))}
-
-            {/* Tab 3: Motion Graphics & Timeline Trim */}
+            {/* Tab 2: Motion Graphics, Runtime Transitions, Camera Angles & Beat SFX */}
             {inspectorTab === 'motion' &&
               (selectedSegment ? (
                 <div className="space-y-4">
@@ -1735,6 +1896,124 @@ export function App() {
                     </div>
                   </div>
 
+                  {/* Runtime Transition, Cut Angle & Open-Source Beat SFX */}
+                  <div className="rounded-2xl border border-[#E5DDD3] bg-[#FAF6F0] p-3 space-y-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-[#6B645C] mb-1">
+                        Runtime Entry Transition
+                      </label>
+                      <select
+                        value={selectedSegment.runtimeTransition?.kind || selectedSegment.transitionIn || 'none'}
+                        onChange={(e) => {
+                          const kind = e.target.value as TransitionType;
+                          updateSegment({
+                            ...selectedSegment,
+                            transitionIn: kind,
+                            runtimeTransition:
+                              kind === 'none'
+                                ? undefined
+                                : {
+                                    kind,
+                                    durationFrames:
+                                      selectedSegment.runtimeTransition?.durationFrames || 7,
+                                    primaryColor:
+                                      selectedSegment.runtimeTransition?.primaryColor ||
+                                      selectedStyle.primaryAccent,
+                                    secondaryColor:
+                                      selectedSegment.runtimeTransition?.secondaryColor ||
+                                      selectedStyle.secondaryAccent,
+                                    intensity: 0.72,
+                                  },
+                          });
+                        }}
+                        className="w-full rounded-xl border border-[#D5C9BC] bg-white px-2.5 py-1.5 text-xs font-bold text-[#121114]"
+                      >
+                        {RUNTIME_TRANSITION_OPTIONS.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[9px] font-bold uppercase text-[#6B645C] mb-1">
+                          Cut Zoom ({(selectedSegment.zoomFrom ?? 1).toFixed(2)} →{' '}
+                          {(selectedSegment.zoomTo ?? 1.07).toFixed(2)})
+                        </label>
+                        <input
+                          type="range"
+                          min={95}
+                          max={125}
+                          value={Math.round((selectedSegment.zoomTo ?? 1.07) * 100)}
+                          onChange={(e) =>
+                            updateSegment({
+                              ...selectedSegment,
+                              zoomTo: Number(e.target.value) / 100,
+                            })
+                          }
+                          className="w-full accent-[#5546FF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-bold uppercase text-[#6B645C] mb-1">
+                          Angle Tilt ({(selectedSegment.rotateDegTo ?? 0).toFixed(1)}°)
+                        </label>
+                        <input
+                          type="range"
+                          min={-40}
+                          max={40}
+                          value={Math.round((selectedSegment.rotateDegTo ?? 0) * 10)}
+                          onChange={(e) => {
+                            const deg = Number(e.target.value) / 10;
+                            updateSegment({
+                              ...selectedSegment,
+                              rotateDegFrom: Number((deg * -0.5).toFixed(2)),
+                              rotateDegTo: deg,
+                            });
+                          }}
+                          className="w-full accent-[#5546FF]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Open-Source Beat SFX Search / Clear */}
+                    <div className="space-y-1.5 pt-1 border-t border-[#E5DDD3]">
+                      <div className="flex items-center justify-between text-[9px] font-bold uppercase text-[#6B645C]">
+                        <span>Open-Source Beat SFX</span>
+                        {selectedSegment.customSfxUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSegment({ ...selectedSegment, customSfxUrl: undefined })
+                            }
+                            className="text-[#FF5A3C] hover:underline cursor-pointer"
+                          >
+                            Remove SFX
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={sfxQueryDraft}
+                          onChange={(e) => setSfxQueryDraft(e.target.value)}
+                          placeholder="e.g. whoosh, camera shutter, pop click"
+                          className="flex-1 rounded-xl border border-[#D5C9BC] bg-white px-2.5 py-1 text-[11px] text-[#121114]"
+                        />
+                        <button
+                          type="button"
+                          disabled={isFetchingSfx}
+                          onClick={() => handleFetchSegmentSfx(selectedSegment, sfxQueryDraft)}
+                          className="rounded-xl bg-[#17143A] px-2.5 py-1 text-[10px] font-black text-[#BFFF0A] hover:bg-[#5546FF] hover:text-white disabled:opacity-50 transition cursor-pointer shrink-0"
+                        >
+                          {isFetchingSfx ? '...' : 'Fetch SFX'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
                   {selectedSegment.type === 'motion_highlight' && (
                     <RuntimeMotionInspector
                       segment={selectedSegment}
@@ -1745,7 +2024,7 @@ export function App() {
                 </div>
               ) : (
                 <div className="py-12 text-center text-xs text-[#6B645C]">
-                  Upload a video or load Demo to edit motion graphics & cuts.
+                  Upload a Reference Reel + Raw Clip to edit motion, transitions &amp; cuts.
                 </div>
               ))}
           </div>

@@ -2,10 +2,8 @@ import crypto from 'node:crypto';
 import {
   buildStyledVectorFallback,
   extractSpokenMetricToken,
-  pickDefaultTemplateForStyle,
 } from '../src/lib/motionFallback.js';
 import { ensureMixedTypography } from '../src/types/captionTemplates.js';
-import { WORLDWIDE_EDITING_PRESETS } from '../src/types/editingStyles.js';
 import { resolveLanguagePreset } from '../src/types/languages.js';
 import {
   AiMotionScene,
@@ -14,16 +12,27 @@ import {
   CustomBgmSpec,
   DEFAULT_STYLE_DNA,
   ReelProject,
+  RuntimeTransitionSpec,
   StyleDNA,
   TimelineSegment,
   TransitionType,
-  VisualTemplateId,
   WordStyle,
 } from '../src/types/timeline.js';
-import {
-  BatchPhotoQueryItem,
-  fetchBatchPhotosWithVision,
-} from './serverlessImages.js';
+import { callSingleGeminiModel, parseGeminiJson } from './geminiConfig.js';
+import { generateNanoBananaImage } from './nanoBanana.js';
+import { resolveOpenSourceVideoAsset } from './openSourceMedia.js';
+
+export { parseGeminiJson };
+
+export async function callGeminiWithRetry(
+  apiKey: string,
+  _primaryModel: string,
+  bodyObj: any,
+  _fallbackChain?: string[],
+  timeoutMs = 24000
+): Promise<any> {
+  return callSingleGeminiModel(apiKey, bodyObj, timeoutMs);
+}
 
 export interface SilenceGap {
   startSec: number;
@@ -75,17 +84,6 @@ export const VALID_WORD_STYLES: WordStyle[] = [
   'shadow_3d',
 ];
 
-export const VALID_VISUAL_TEMPLATES: VisualTemplateId[] = [
-  'photo_spotlight',
-  'broll_footage',
-  'collage_triptych',
-  'grid_stat_card',
-  'red_marker_statement',
-  'progress_checklist',
-  'split_comparison_vs',
-  'minimal_typographic_cut',
-];
-
 const VALID_TRANSITIONS: TransitionType[] = [
   'none',
   'light_sweep',
@@ -95,100 +93,17 @@ const VALID_TRANSITIONS: TransitionType[] = [
   'slide_up_card',
   'zoom_burst',
   'glitch_cut',
+  'whip_pan_blur',
+  'iris_wipe',
+  'film_burn_sweep',
+  'chromatic_shift',
+  'shutter_blink',
 ];
 
-const MAX_MOTION_DURATION_SEC = 2.5;
+const MAX_MOTION_DURATION_SEC = 2.6;
 
 function makeId(): string {
   return crypto.randomUUID();
-}
-
-export function parseGeminiJson(rawText: string): any {
-  const cleaned = rawText
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/```$/i, '')
-    .trim();
-  return JSON.parse(cleaned);
-}
-
-export async function callGeminiWithRetry(
-  apiKey: string,
-  primaryModel: string,
-  bodyObj: any,
-  fallbackChain = [
-    primaryModel,
-    'gemini-3.5-flash-lite',
-    'gemini-3-flash-preview',
-  ],
-  timeoutMs = 22000
-): Promise<any> {
-  // Cap to at most 3 distinct healthy models so 1 prompt never snowballs into 10+ quota hits
-  const modelsToTry = fallbackChain
-    .filter((m, i, arr) => Boolean(m) && arr.indexOf(m) === i)
-    .slice(0, 3);
-  let lastError = '';
-
-  for (const model of modelsToTry) {
-    let requestBody = bodyObj;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let response: Response;
-      try {
-        response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-          {
-            method: 'POST',
-            signal: AbortSignal.timeout(timeoutMs),
-            headers: {
-              'Content-Type': 'application/json',
-              'X-goog-api-key': apiKey,
-            },
-            body: JSON.stringify(requestBody),
-          }
-        );
-      } catch (err) {
-        lastError = `Request error on ${model}: ${(err as Error).message}`;
-        break;
-      }
-
-      if (response.ok) {
-        return response.json();
-      }
-
-      const errText = await response.text();
-      lastError = `Gemini API error (${response.status} on ${model}): ${errText}`;
-
-      if (
-        attempt === 0 &&
-        response.status === 400 &&
-        /thinking/i.test(errText) &&
-        requestBody?.generationConfig?.thinkingConfig
-      ) {
-        const cloned = JSON.parse(JSON.stringify(requestBody));
-        delete cloned.generationConfig.thinkingConfig;
-        requestBody = cloned;
-        continue;
-      }
-
-      const shouldTryNextModel =
-        response.status === 403 ||
-        response.status === 404 ||
-        response.status === 429 ||
-        response.status === 500 ||
-        response.status === 503 ||
-        (response.status === 400 &&
-          /free tier|not available|not supported|permission|quota|billing/i.test(errText));
-
-      if (!shouldTryNextModel) {
-        throw new Error(lastError);
-      }
-
-      await new Promise((r) => setTimeout(r, 450));
-      break;
-    }
-  }
-
-  throw new Error(lastError);
 }
 
 const STAGE1A_ASR_SCHEMA = {
@@ -215,7 +130,6 @@ const STAGE1B_DIRECTOR_SCHEMA = {
   required: [
     'title',
     'rawMaterialsPlan',
-    'chosenEditingStyleId',
     'discardWordIndices',
     'customBgmSpec',
     'wordStyles',
@@ -224,10 +138,6 @@ const STAGE1B_DIRECTOR_SCHEMA = {
   properties: {
     title: { type: 'STRING' },
     rawMaterialsPlan: { type: 'STRING' },
-    chosenEditingStyleId: {
-      type: 'STRING',
-      enum: WORLDWIDE_EDITING_PRESETS.map((p) => p.id),
-    },
     discardWordIndices: {
       type: 'ARRAY',
       items: { type: 'INTEGER' },
@@ -259,7 +169,7 @@ const STAGE1B_DIRECTOR_SCHEMA = {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        required: ['type', 'wordStartIdx', 'wordEndIdx', 'dropSegment', 'transitionIn', 'customSfxSpec'],
+        required: ['type', 'wordStartIdx', 'wordEndIdx', 'dropSegment', 'transitionIn'],
         properties: {
           type: { type: 'STRING', enum: ['a_roll', 'motion_highlight'] },
           wordStartIdx: { type: 'INTEGER' },
@@ -269,8 +179,15 @@ const STAGE1B_DIRECTOR_SCHEMA = {
           zoomTo: { type: 'NUMBER' },
           panXFrom: { type: 'NUMBER' },
           panXTo: { type: 'NUMBER' },
+          panYFrom: { type: 'NUMBER' },
+          panYTo: { type: 'NUMBER' },
+          rotateDegFrom: { type: 'NUMBER' },
+          rotateDegTo: { type: 'NUMBER' },
           motionMode: { type: 'STRING', enum: ['fullscreen', 'split_pip', 'overlay'] },
-          templateId: { type: 'STRING', enum: VALID_VISUAL_TEMPLATES },
+          assetType: {
+            type: 'STRING',
+            enum: ['ai_motion', 'nano_banana_image', 'open_source_video'],
+          },
           motionLabel: { type: 'STRING' },
           headline: { type: 'STRING' },
           subline: { type: 'STRING' },
@@ -278,25 +195,23 @@ const STAGE1B_DIRECTOR_SCHEMA = {
           badgeText: { type: 'STRING' },
           motionBrief: { type: 'STRING' },
           imageQuery: { type: 'STRING' },
-          secondaryImageQuery: { type: 'STRING' },
+          videoQuery: { type: 'STRING' },
           sfxQuery: { type: 'STRING' },
           transitionIn: {
             type: 'STRING',
             enum: VALID_TRANSITIONS,
           },
-          customSfxSpec: {
+          runtimeTransition: {
             type: 'OBJECT',
-            required: ['kind', 'startFreqHz', 'endFreqHz', 'durationMs'],
             properties: {
-              kind: {
-                type: 'STRING',
-                enum: ['noise_sweep', 'tone_pop', 'chime_chord', 'sub_impact', 'glitch_burst'],
-              },
-              startFreqHz: { type: 'NUMBER' },
-              endFreqHz: { type: 'NUMBER' },
-              durationMs: { type: 'NUMBER' },
-              resonance: { type: 'NUMBER' },
-              subImpact: { type: 'BOOLEAN' },
+              kind: { type: 'STRING', enum: VALID_TRANSITIONS },
+              durationFrames: { type: 'INTEGER' },
+              direction: { type: 'STRING', enum: ['left', 'right', 'up', 'down', 'in', 'out'] },
+              primaryColor: { type: 'STRING' },
+              secondaryColor: { type: 'STRING' },
+              intensity: { type: 'NUMBER' },
+              blurPx: { type: 'NUMBER' },
+              chromaticOffsetPx: { type: 'NUMBER' },
             },
           },
         },
@@ -553,70 +468,65 @@ function buildStage1DirectorPrompt(
   durationSec: number,
   words: RawTimedWord[],
   style: StyleDNA,
-  speechWindows: SpeechWindow[],
-  editingStyleId?: string
+  speechWindows: SpeechWindow[]
 ): string {
   const indexedWords = words
     .map((w, i) => `${i}:${w.text}[${w.startSec.toFixed(2)}-${w.endSec.toFixed(2)}]`)
     .join(' ');
 
-  const cloned = style.referenceClone?.enabled ? style.referenceClone : undefined;
-  const allowedList = cloned?.allowedWordStyles?.length ? cloned.allowedWordStyles : VALID_WORD_STYLES;
-
-  const worldStyleCatalog = WORLDWIDE_EDITING_PRESETS.filter((p) => p.id !== 'auto_ai_best')
-    .map((p) => `- ${p.id} (${p.name} — ${p.regionTag}): ${p.summary}`)
-    .join('\n');
-
-  const styleChoiceInstruction =
-    !editingStyleId || editingStyleId === 'auto_ai_best'
-      ? `AUTO WORLDWIDE EDITING STYLE SELECTION:
-Analyze the topic, mood & pace of the spoken audio and pick the BEST matching "chosenEditingStyleId" from:
-${worldStyleCatalog}`
-      : `CHOSEN EDITING STYLE: "${editingStyleId}" (${style.presetName} — ${style.referenceSummary}). Set "chosenEditingStyleId": "${editingStyleId}".`;
+  const allowedList = style.referenceClone?.allowedWordStyles?.length
+    ? style.referenceClone.allowedWordStyles
+    : VALID_WORD_STYLES;
+  const anglesHint = (style.cameraAnglesProfile || ['punch_center', 'pull_wide', 'pan_left_drift', 'pan_right_drift']).join(', ');
+  const refTrans = style.runtimeTransitionRecipe;
+  const visualMix = style.referenceVisualMix || 'balanced_mix';
 
   const highlightGuidance =
     style.highlightFrequency === 'none'
-      ? `VISUAL SEGMENTS: Set ALL segments to type="a_roll" (NO "motion_highlight").`
-      : `DYNAMIC AI MOTION GRAPHICS + EXACT SINGLE SUBJECT PHOTOS (NO TEMPLATES, NO DUAL IMAGES):
-- Choose **${style.highlightFrequency === 'high' ? '4 to 6' : '3 to 5'}** high-impact beats (1.5s to 2.5s each — NEVER brief <1.3s flashes) across the timeline for type="motion_highlight".
-- Respect the chosen Look framing (${style.layoutMode === 'fullscreen_aroll' ? 'prefer "overlay" or punchy "fullscreen" breaks with strong A-roll zoom focus' : 'prefer "split_pip" keeping speaker at bottom, plus 1-2 dramatic "fullscreen" reveals'}).
-- Write topic-specific art direction in "motionBrief" (bespoke icon illustrations, rising graphs, animated markers, checkmarks, glowing callouts tailored to THAT sentence).
-- STRICT ZERO FAKE METRIC RULE: ONLY populate "metricValue" when a number is genuinely spoken aloud in that sentence (NEVER invent fake "10X" or "100%").
-- SINGLE ACCURATE PHOTO RULE ("imageQuery"):
-  * Leave "secondaryImageQuery": "" (NO dual photos!).
-  * Fill "imageQuery" (2-4 clean English visual nouns) ONLY when a concrete real-world object, product, setting, or visual scene clearly upgrades that beat (e.g. "oneplus smartphone", "laptop workspace", "espresso cup", "green seedling").
-  * Leave "imageQuery": "" on abstract, motivational, emotional, or spiritual sentences — custom animated AI vector illustrations look much sharper than generic stock photos!`;
+      ? `VISUAL SEGMENTS: Reference uses clean A-roll focus -> set ALL segments to type="a_roll".`
+      : `100% REAL AI RUNTIME EDITING MATCHING REFERENCE VISUAL MIX ("${visualMix}") — ZERO TEMPLATES:
+- Pick **${style.highlightFrequency === 'high' ? '4 to 6' : '3 to 5'}** high-impact beats (1.5s to 2.5s each) for type="motion_highlight".
+- Framing follows Reference layout ("${style.layoutMode}"): ${style.layoutMode === 'fullscreen_aroll' ? 'prefer "overlay" or full-bleed "fullscreen" cutaways' : 'prefer "split_pip" keeping speaker framed cleanly below, plus 1-2 dramatic "fullscreen" cutaways'}.
+- Per "motion_highlight" beat, pick the most fitting "assetType":
+  * "nano_banana_image" + rich editorial "imageQuery" prompt (up to 2 key beats) for custom Nano Banana AI artwork when a vivid scene/object/concept illustration upgrades that sentence!
+  * "open_source_video" + 2-3 clean visual nouns in "videoQuery" (1-2 beats) when motion background B-roll matches best (e.g., "ocean waves", "city night", "tech cyber grid", "smoke atmosphere", "coffee morning").
+  * "ai_motion" (no photo/video query) when pure animated AI vector illustrations, progress rings, or charts fit sharply!
+- STRICT ZERO FAKE METRICS: Only set "metricValue" when a number is spoken aloud in that sentence.`;
 
-  const typographyGuidance = cloned
-    ? `STRICT 1:1 CLONE WORD STYLES: Use strictly [${allowedList.join(', ')}].`
-    : `RICH MIXED TYPOGRAPHY & CLEAN CUTS:
-- Across every 10-16 words, AT LEAST 7 to 12 words MUST use varied expressive styles across "bold", "serif_italic", "script", "highlight_box", "lime_sticker", "pink_glow", "underline", "circle_sketch", "gradient_text", "mono_badge", "marker_highlight", "shadow_3d". (Avoid overusing hollow "outline_stroke" on outdoor bright videos.)
-- Transitions: Always set "transitionIn": "none" (clean direct cuts, zero flash/sweep transition overlays).`;
+  const transitionGuidance = `RUNTIME TRANSITIONS, EFFECTS & CAMERA ANGLES (CREATE ON THE SPOT MATCHING REFERENCE):
+- Reference Transition DNA: kind="${refTrans?.kind || style.preferredTransition}", colors=${style.primaryAccent} / ${style.secondaryAccent}, direction=${refTrans?.direction || 'right'}, blur=${refTrans?.blurPx ?? 12}, chromatic=${refTrans?.chromaticOffsetPx ?? 8}.
+- Reference Camera Angles Profile: [${anglesHint}] with avgShotLength=${style.avgShotLengthSec.toFixed(1)}s and zoom=${style.zoomIntensity.toFixed(2)}.
+- On normal A-roll cuts: vary camera framing actively using zoomFrom/zoomTo (1.00..${Math.min(1.18, style.zoomIntensity + 0.04).toFixed(2)}), panXFrom/panXTo (-18..+18), panYFrom/panYTo (-10..+10), and subtle camera angle rotateDegFrom/rotateDegTo (-1.6..+1.6 degrees) matching [${anglesHint}].
+- On "motion_highlight" & key punch cuts (spaced cleanly apart): set "transitionIn" + craft bespoke "runtimeTransition" ({kind, durationFrames: 5..11, direction, primaryColor, secondaryColor, intensity: 0.45..0.9, blurPx, chromaticOffsetPx}) suited to THAT cut & the reference vibe!`;
 
-  return `You are an elite Reels Editorial Director, Story-First Editor, and Motion-Graphics Art Director.
-Preserve natural storytelling, emotional & cinematic breathing pauses — ONLY remove actual awkward stutters ("uhh/umm/err"), accidental false-starts, or dead gaps longer than 1.2s. If the raw recording already flows well, keep its natural cadence intact!
-Build a clean, high-retention edit plan for these ${words.length} verbatim words (raw duration: ${durationSec.toFixed(2)}s).
+  return `You are an elite AI Reels Director, Motion-Graphics Designer, and Cinematographer.
+Edit this ${durationSec.toFixed(2)}s raw video to match the extracted Reference Video DNA 1:1 — ZERO templates!
+Preserve natural storytelling pauses up to 1.15s; remove only stutters ("uhh/umm/err"), repeated false-starts, and >1.2s dead silences.
 
-VERIFIED INDEXED WORDS (index:word[start-end]):
+EXTRACTED REFERENCE VIDEO DNA:
+- Name: "${style.presetName}" (${style.referenceSummary})
+- Allowed Word Styles: [${allowedList.join(', ')}]
+- Colors: bg=${style.cardBgColor}, primaryAccent=${style.primaryAccent}, secondaryAccent=${style.secondaryAccent}, colorGrade=${style.runtimeEffectRecipe?.colorGrade || 'neutral'}
+- BGM Mood Hint: "${style.bgmMoodHint || 'modern instrumental'}" | SFX Hint: "${style.sfxMoodHint || 'whoosh ui pop'}"
+
+VERIFIED INDEXED WORDS:
 ${indexedWords}
 
 SPEECH WINDOWS:
 ${speechWindows.map((w, i) => `#${i + 1}: ${w.startSec.toFixed(2)}s-${w.endSec.toFixed(2)}s`).join(' | ')}
 
-${styleChoiceInstruction}
-
 ${highlightGuidance}
 
-UNIQUE BACKGROUND MUSIC PER VIDEO:
-- Keep spoken voice crystal clear.
-- Compose a topic-tailored "customBgmSpec" with specific moodLabel & unique chord/tempo parameters for open-source background music matching (NO per-beat SFX needed — leave "sfxQuery": "").
+${transitionGuidance}
 
-RAW CLEANING & SEGMENT RULES:
-1. Only put clear filler/stutter/false-start word indices into "discardWordIndices" and set "dropSegment": true ONLY on actual dead noise or accidental mic-check intro/outro chatter — NEVER delete meaningful storytelling pauses.
-2. "segments" MUST cover EVERY word index from 0 to ${words.length - 1} contiguously.
-3. "wordStyles" MUST have length ${words.length}.
-4. ${typographyGuidance}
-5. Alternate smooth dynamic camera punch-ins & pull-backs on A-roll segments: zoomFrom=1.00 -> zoomTo=${Math.max(1.06, style.zoomIntensity).toFixed(2)}, next cut zoomFrom=${Math.max(1.06, style.zoomIntensity).toFixed(2)} -> zoomTo=1.00, with subtle panXFrom/panXTo (-12 to +12).`;
+OPEN-SOURCE AUDIO PER BEAT:
+- Tailor "customBgmSpec.moodLabel" to blend spoken vibe + reference mood ("${style.bgmMoodHint || 'modern creator beat'}") for Open-Source BGM matching.
+- On motion/transition beats, provide a clean 2-3 word Open-Source "sfxQuery" (e.g., "fast whoosh transition", "ui pop click", "sparkle chime", "punch impact", "cash kaching").
+
+MANDATORY RULES:
+1. "segments" MUST cover EVERY word index from 0 to ${words.length - 1} contiguously.
+2. "wordStyles" MUST have length ${words.length}, using mixed styles from [${allowedList.join(', ')}].
+3. Only put genuine stutters/dead gaps into "discardWordIndices" / "dropSegment": true.`;
 }
 
 function enforceReferenceAllowedWordStyles(
@@ -642,6 +552,51 @@ function enforceReferenceAllowedWordStyles(
   });
 }
 
+function buildRuntimeTransitionForSegment(
+  seg: any,
+  style: StyleDNA,
+  fallbackAllowed: boolean
+): { transitionIn: TransitionType; runtimeTransition?: RuntimeTransitionSpec } {
+  const refKind = style.runtimeTransitionRecipe?.kind || style.preferredTransition || 'whip_pan_blur';
+  const rawKind = seg?.runtimeTransition?.kind || seg?.transitionIn;
+  const chosenKind: TransitionType = VALID_TRANSITIONS.includes(rawKind)
+    ? rawKind
+    : fallbackAllowed
+      ? refKind
+      : 'none';
+
+  if (chosenKind === 'none') {
+    return { transitionIn: 'none', runtimeTransition: undefined };
+  }
+
+  const rt = seg?.runtimeTransition || {};
+  const recipe = style.runtimeTransitionRecipe;
+  return {
+    transitionIn: chosenKind,
+    runtimeTransition: {
+      kind: chosenKind,
+      durationFrames: Math.max(4, Math.min(14, Number(rt.durationFrames ?? recipe?.durationFrames ?? 7))),
+      direction: ['left', 'right', 'up', 'down', 'in', 'out'].includes(rt.direction)
+        ? rt.direction
+        : recipe?.direction || 'right',
+      primaryColor:
+        typeof rt.primaryColor === 'string' && /^#[0-9A-Fa-f]{3,6}$/.test(rt.primaryColor)
+          ? rt.primaryColor
+          : recipe?.primaryColor || style.primaryAccent,
+      secondaryColor:
+        typeof rt.secondaryColor === 'string' && /^#[0-9A-Fa-f]{3,6}$/.test(rt.secondaryColor)
+          ? rt.secondaryColor
+          : recipe?.secondaryColor || style.secondaryAccent || '#BFFF0A',
+      intensity: Math.max(0.25, Math.min(1, Number(rt.intensity ?? recipe?.intensity ?? 0.65))),
+      blurPx: Math.max(0, Math.min(24, Number(rt.blurPx ?? recipe?.blurPx ?? 12))),
+      chromaticOffsetPx: Math.max(
+        0,
+        Math.min(18, Number(rt.chromaticOffsetPx ?? recipe?.chromaticOffsetPx ?? 8))
+      ),
+    },
+  };
+}
+
 export function buildContiguousTimelineFromWords(
   rawSegments: any[] | undefined,
   rawWordStyles: any[] | undefined,
@@ -656,11 +611,13 @@ export function buildContiguousTimelineFromWords(
   segments: TimelineSegment[];
   briefs: Map<string, string>;
   imageQueries: Map<string, string>;
+  videoQueries: Map<string, string>;
   sfxQueries: Map<string, string>;
   finalDurationSec: number;
 } {
   const briefs = new Map<string, string>();
   const imageQueries = new Map<string, string>();
+  const videoQueries = new Map<string, string>();
   const sfxQueries = new Map<string, string>();
   const N = timedWords.length;
 
@@ -668,6 +625,7 @@ export function buildContiguousTimelineFromWords(
     return {
       briefs,
       imageQueries,
+      videoQueries,
       sfxQueries,
       finalDurationSec: durationSec,
       segments: [
@@ -681,6 +639,7 @@ export function buildContiguousTimelineFromWords(
           zoomFrom: 1.0,
           zoomTo: style.zoomIntensity,
           transitionIn: 'none',
+          runtimeEffect: style.runtimeEffectRecipe,
           words: [],
         },
       ],
@@ -723,7 +682,7 @@ export function buildContiguousTimelineFromWords(
       const span = styledWords[i].endSec - styledWords[startIdx].startSec;
       const pauseAfter = i + 1 < N ? styledWords[i + 1].startSec - styledWords[i].endSec : 0;
       const isLast = i === N - 1;
-      if (isLast || (span >= 2.5 && (pauseAfter > 0.25 || /[.!?]$/.test(styledWords[i].text) || span >= 4.2))) {
+      if (isLast || (span >= 2.4 && (pauseAfter > 0.25 || /[.!?]$/.test(styledWords[i].text) || span >= 4.0))) {
         slices.push({ startIdx, endIdx: i, raw: { type: 'a_roll', transitionIn: 'none' } });
         startIdx = i + 1;
       }
@@ -747,6 +706,7 @@ export function buildContiguousTimelineFromWords(
 
   const output: Array<TimelineSegment & { _dropSegment?: boolean }> = [];
   let timelineCursor = 0;
+  const maxZoom = Math.max(1.04, Math.min(1.18, style.zoomIntensity || 1.07));
 
   for (let i = 0; i < slices.length; i++) {
     const slice = slices[i];
@@ -776,20 +736,37 @@ export function buildContiguousTimelineFromWords(
     const beatType = wantsMotion ? 'motion_highlight' : 'a_roll';
     const segDur = end - start;
 
-    const chosenTransition: TransitionType = 'none';
-
-    // Default to cohesive split_pip so storytelling speaker stays anchored without abrupt dark flashes
     const visualMode: 'fullscreen' | 'split_pip' | 'overlay' =
       seg.motionMode === 'fullscreen' && segDur >= 1.45
         ? 'fullscreen'
-        : style.layoutMode === 'split_pip_bottom'
-          ? 'split_pip'
-          : seg.motionMode === 'fullscreen'
-            ? 'fullscreen'
-            : 'split_pip';
+        : seg.motionMode === 'overlay'
+          ? 'overlay'
+          : style.layoutMode === 'split_pip_bottom'
+            ? 'split_pip'
+            : 'fullscreen';
+
+    const { transitionIn, runtimeTransition } = buildRuntimeTransitionForSegment(
+      seg,
+      style,
+      wantsMotion && i > 0
+    );
+
+    const clampAngle = (v: unknown, min: number, max: number, fallback: number) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? +Math.max(min, Math.min(max, n)).toFixed(2) : fallback;
+    };
+
+    const zoomFrom = clampAngle(seg.zoomFrom, 1.0, 1.18, i % 2 === 0 ? 1.0 : maxZoom);
+    const zoomTo = clampAngle(seg.zoomTo, 1.0, 1.18, i % 2 === 0 ? maxZoom : 1.01);
+    const panXFrom = clampAngle(seg.panXFrom, -24, 24, i % 2 === 0 ? -8 : 8);
+    const panXTo = clampAngle(seg.panXTo, -24, 24, i % 2 === 0 ? 8 : -8);
+    const panYFrom = clampAngle(seg.panYFrom, -14, 14, i % 3 === 0 ? -4 : 4);
+    const panYTo = clampAngle(seg.panYTo, -14, 14, i % 3 === 0 ? 4 : -4);
+    const rotateDegFrom = clampAngle(seg.rotateDegFrom, -2.2, 2.2, 0);
+    const rotateDegTo = clampAngle(seg.rotateDegTo, -2.2, 2.2, 0);
 
     if (wantsMotion && segDur > MAX_MOTION_DURATION_SEC + 0.25) {
-      const maxSplitTime = start + 2.25;
+      const maxSplitTime = start + 2.3;
       let splitPos = enrichedWords.findIndex((w, wIdx) => wIdx >= 1 && w.startSec >= maxSplitTime);
       if (splitPos === -1) splitPos = enrichedWords.length;
       const headWords = enrichedWords.slice(0, splitPos);
@@ -809,15 +786,19 @@ export function buildContiguousTimelineFromWords(
           ? seg.motionBrief.trim()
           : seg.motionLabel || headWords.map((w) => w.text).join(' ')
       );
-      if (typeof seg.imageQuery === 'string' && seg.imageQuery.trim()) {
+      if (
+        (seg.assetType === 'open_source_video' || !seg.imageQuery) &&
+        typeof seg.videoQuery === 'string' &&
+        seg.videoQuery.trim()
+      ) {
+        videoQueries.set(headId, seg.videoQuery.trim());
+      } else if (typeof seg.imageQuery === 'string' && seg.imageQuery.trim()) {
         imageQueries.set(headId, seg.imageQuery.trim());
       }
+      if (typeof seg.sfxQuery === 'string' && seg.sfxQuery.trim()) {
+        sfxQueries.set(headId, seg.sfxQuery.trim());
+      }
 
-      const pickedTemplate: VisualTemplateId | undefined = VALID_VISUAL_TEMPLATES.includes(
-        seg.templateId
-      )
-        ? seg.templateId
-        : undefined;
       const headline =
         (typeof seg.headline === 'string' && seg.headline.trim()) ||
         seg.motionLabel ||
@@ -832,25 +813,34 @@ export function buildContiguousTimelineFromWords(
         sourceStartSec: +start.toFixed(3),
         sourceEndSec: splitAt,
         zoomFrom: 1.0,
-        zoomTo: 1.04,
-        transitionIn: 'none',
-        customSfxSpec: undefined,
+        zoomTo: 1.05,
+        panXFrom,
+        panXTo,
+        panYFrom,
+        panYTo,
+        rotateDegFrom,
+        rotateDegTo,
+        transitionIn,
+        runtimeTransition,
+        runtimeEffect: style.runtimeEffectRecipe,
         words: headWords,
         _dropSegment: Boolean(seg.dropSegment),
         runtimeMotion: {
           mode: visualMode,
           label: seg.motionLabel || headline,
-          bgColor: style.cardBgColor || '#EFECE6',
-          templateId: pickedTemplate,
+          bgColor: style.cardBgColor || '#17143A',
           headline,
           subline: typeof seg.subline === 'string' ? seg.subline.trim() : undefined,
           metricValue:
             (typeof seg.metricValue === 'string' && seg.metricValue.trim()) ||
             extractSpokenMetricToken(headWords.map((w) => w.text).join(' ')),
           badgeText: typeof seg.badgeText === 'string' ? seg.badgeText.trim() : undefined,
-          mediaQuery: typeof seg.imageQuery === 'string' ? seg.imageQuery.trim() : undefined,
-          secondaryMediaQuery:
-            typeof seg.secondaryImageQuery === 'string' ? seg.secondaryImageQuery.trim() : undefined,
+          mediaQuery:
+            seg.assetType !== 'open_source_video' &&
+            typeof seg.imageQuery === 'string' &&
+            seg.imageQuery.trim()
+              ? seg.imageQuery.trim()
+              : undefined,
         },
       });
 
@@ -862,10 +852,15 @@ export function buildContiguousTimelineFromWords(
         sourceStartSec: splitAt,
         sourceEndSec: +end.toFixed(3),
         zoomFrom: 1.02,
-        zoomTo: style.zoomIntensity,
-        panXFrom: -6,
-        panXTo: 6,
+        zoomTo: maxZoom,
+        panXFrom: -panXFrom,
+        panXTo: -panXTo,
+        panYFrom,
+        panYTo,
+        rotateDegFrom: 0,
+        rotateDegTo: 0,
         transitionIn: 'none',
+        runtimeEffect: style.runtimeEffectRecipe,
         words: tailWords,
         _dropSegment: Boolean(seg.dropSegment),
       });
@@ -878,18 +873,19 @@ export function buildContiguousTimelineFromWords(
             ? seg.motionBrief.trim()
             : seg.motionLabel || enrichedWords.map((w) => w.text).join(' ')
         );
-        if (typeof seg.imageQuery === 'string' && seg.imageQuery.trim()) {
+        if (
+          (seg.assetType === 'open_source_video' || !seg.imageQuery) &&
+          typeof seg.videoQuery === 'string' &&
+          seg.videoQuery.trim()
+        ) {
+          videoQueries.set(id, seg.videoQuery.trim());
+        } else if (typeof seg.imageQuery === 'string' && seg.imageQuery.trim()) {
           imageQueries.set(id, seg.imageQuery.trim());
         }
       }
       if (typeof seg.sfxQuery === 'string' && seg.sfxQuery.trim()) {
         sfxQueries.set(id, seg.sfxQuery.trim());
       }
-      const pickedTemplate: VisualTemplateId | undefined = VALID_VISUAL_TEMPLATES.includes(
-        seg.templateId
-      )
-        ? seg.templateId
-        : undefined;
       const headline =
         (typeof seg.headline === 'string' && seg.headline.trim()) ||
         seg.motionLabel ||
@@ -903,40 +899,35 @@ export function buildContiguousTimelineFromWords(
         endSec: +end.toFixed(3),
         sourceStartSec: +start.toFixed(3),
         sourceEndSec: +end.toFixed(3),
-        zoomFrom:
-          typeof seg.zoomFrom === 'number'
-            ? seg.zoomFrom
-            : i % 2 === 0
-              ? 1.0
-              : style.zoomIntensity,
-        zoomTo:
-          typeof seg.zoomTo === 'number'
-            ? seg.zoomTo
-            : i % 2 === 0
-              ? style.zoomIntensity
-              : 1.01,
-        panXFrom: typeof seg.panXFrom === 'number' ? seg.panXFrom : i % 2 === 0 ? -6 : 6,
-        panXTo: typeof seg.panXTo === 'number' ? seg.panXTo : i % 2 === 0 ? 6 : -6,
-        transitionIn: chosenTransition,
-        customSfxSpec: undefined,
+        zoomFrom,
+        zoomTo,
+        panXFrom,
+        panXTo,
+        panYFrom,
+        panYTo,
+        rotateDegFrom,
+        rotateDegTo,
+        transitionIn,
+        runtimeTransition,
+        runtimeEffect: style.runtimeEffectRecipe,
         words: enrichedWords,
         _dropSegment: Boolean(seg.dropSegment),
         runtimeMotion: wantsMotion
           ? {
               mode: visualMode,
               label: seg.motionLabel || headline,
-              bgColor: style.cardBgColor || '#EFECE6',
-              templateId: pickedTemplate,
+              bgColor: style.cardBgColor || '#17143A',
               headline,
               subline: typeof seg.subline === 'string' ? seg.subline.trim() : undefined,
               metricValue:
                 (typeof seg.metricValue === 'string' && seg.metricValue.trim()) ||
                 extractSpokenMetricToken(enrichedWords.map((w) => w.text).join(' ')),
               badgeText: typeof seg.badgeText === 'string' ? seg.badgeText.trim() : undefined,
-              mediaQuery: typeof seg.imageQuery === 'string' ? seg.imageQuery.trim() : undefined,
-              secondaryMediaQuery:
-                typeof seg.secondaryImageQuery === 'string'
-                  ? seg.secondaryImageQuery.trim()
+              mediaQuery:
+                seg.assetType !== 'open_source_video' &&
+                typeof seg.imageQuery === 'string' &&
+                seg.imageQuery.trim()
+                  ? seg.imageQuery.trim()
                   : undefined,
             }
           : undefined,
@@ -944,9 +935,8 @@ export function buildContiguousTimelineFromWords(
     }
   }
 
-  if (removeSilences && output.length > 0) {
-    let surviving = output.filter((s) => !s._dropSegment && s.words.length > 0);
-    if (surviving.length === 0) surviving = output.filter((s) => s.words.length > 0);
+  if (removeSilences) {
+    let surviving = output.filter((s) => !s._dropSegment);
     if (surviving.length === 0) surviving = output;
 
     const FILLER_RE = /^(uh+|um+|ah+|eh+|oh+|hmm+|hm+|erm+|err+|haan+|aaa+|mm+)$/i;
@@ -989,7 +979,6 @@ export function buildContiguousTimelineFromWords(
       for (let wi = 1; wi < cleanRawList.length; wi++) {
         const prevW = cleanRawList[wi - 1];
         const currW = cleanRawList[wi];
-        // Preserve natural storytelling & dramatic pauses up to 1.15s; only trim awkward >1.15s dead gaps
         if (currW.startSec - prevW.endSec > 1.15) {
           wordRuns.push(currentRun);
           currentRun = [currW];
@@ -1020,6 +1009,7 @@ export function buildContiguousTimelineFromWords(
           type: isFirstChunk ? cleanSeg.type : 'a_roll',
           runtimeMotion: isFirstChunk ? cleanSeg.runtimeMotion : undefined,
           transitionIn: isFirstChunk ? cleanSeg.transitionIn : 'none',
+          runtimeTransition: isFirstChunk ? cleanSeg.runtimeTransition : undefined,
           sourceStartSec: srcStart,
           sourceEndSec: srcEnd,
           startSec: srcStart,
@@ -1052,20 +1042,33 @@ export function buildContiguousTimelineFromWords(
     }
 
     let motionSeen = 0;
+    let transitionsSeen = 0;
+    let lastTransitionSec = -10;
     for (let mi = 0; mi < mergedChunks.length; mi++) {
       const c = mergedChunks[mi];
       if (c.type === 'motion_highlight') {
         const segDur = c.sourceEndSec - c.sourceStartSec;
-        // Allow up to 6 rich visual beats so Reels look dynamic & media-packed without strobe flashing
         if (segDur < 1.25 || motionSeen >= 6) {
           c.type = 'a_roll';
           c.runtimeMotion = undefined;
+          c.transitionIn = 'none';
+          c.runtimeTransition = undefined;
         } else {
           motionSeen++;
         }
       }
-      c.transitionIn = 'none';
-      c.customSfxSpec = undefined;
+      if (mi === 0) {
+        c.transitionIn = 'none';
+        c.runtimeTransition = undefined;
+      } else if (c.transitionIn !== 'none') {
+        if (transitionsSeen >= 3 || c.startSec - lastTransitionSec < 3.0) {
+          c.transitionIn = 'none';
+          c.runtimeTransition = undefined;
+        } else {
+          transitionsSeen++;
+          lastTransitionSec = c.startSec;
+        }
+      }
     }
 
     if (style.highlightFrequency !== 'none' && mergedChunks.length >= 3) {
@@ -1095,18 +1098,21 @@ export function buildContiguousTimelineFromWords(
               ? 'split_pip'
               : 'fullscreen';
           picked.type = 'motion_highlight';
-          picked.transitionIn = 'none';
+          if (style.runtimeTransitionRecipe && style.runtimeTransitionRecipe.kind !== 'none' && transitionsSeen < 3) {
+            picked.transitionIn = style.runtimeTransitionRecipe.kind;
+            picked.runtimeTransition = { ...style.runtimeTransitionRecipe };
+            transitionsSeen++;
+          }
           picked.runtimeMotion = {
             mode,
             label: phrase,
-            bgColor: style.cardBgColor || '#EFECE6',
-            templateId: pickDefaultTemplateForStyle(style, motionSeen + added, false, false),
+            bgColor: style.cardBgColor || '#17143A',
             headline: phrase,
           };
           if (!briefs.has(picked.id)) {
             briefs.set(
               picked.id,
-              `Animated vector motion illustration & editorial kinetic card highlighting: "${picked.words.map((w) => w.text).join(' ')}"`
+              `Custom animated AI vector illustration & kinetic typography matching "${picked.words.map((w) => w.text).join(' ')}"`
             );
           }
           added++;
@@ -1126,13 +1132,13 @@ export function buildContiguousTimelineFromWords(
 
       packed.push({
         ...chunk,
-        transitionIn: 'none',
+        transitionIn: chunk.transitionIn || 'none',
         sourceEndSec: clampedSrcEnd,
         startSec: newStart,
         endSec: newEnd,
         words: chunk.words.map((w) => ({
           ...w,
-          startSec: +Math.max(newStart, +(w.startSec + offset).toFixed(3)).toFixed(3),
+          startSec: +Math.max(newStart, Math.min(newEnd - 0.04, +(w.startSec + offset).toFixed(3))).toFixed(3),
           endSec: +Math.min(
             newEnd,
             Math.max(newStart + 0.06, +(w.endSec + offset).toFixed(3))
@@ -1143,19 +1149,35 @@ export function buildContiguousTimelineFromWords(
     }
 
     if (packed.length > 0) {
-      const finalDurationSec = packed[packed.length - 1].endSec;
-      return { segments: packed, briefs, imageQueries, sfxQueries, finalDurationSec };
+      return {
+        segments: packed,
+        briefs,
+        imageQueries,
+        videoQueries,
+        sfxQueries,
+        finalDurationSec: packed[packed.length - 1].endSec,
+      };
     }
   }
 
-  const cleanOutput: TimelineSegment[] = output.map(({ _dropSegment: _unused, ...rest }) => rest);
-  const finalDurationSec = cleanOutput[cleanOutput.length - 1]?.endSec || durationSec;
-  return { segments: cleanOutput, briefs, imageQueries, sfxQueries, finalDurationSec };
+  const finalSegs: TimelineSegment[] = output.map(({ _dropSegment: _unused, ...seg }) => ({
+    ...seg,
+    transitionIn: seg.transitionIn || 'none',
+    sourceStartSec: seg.startSec,
+    sourceEndSec: seg.endSec,
+  }));
+  return {
+    segments: finalSegs,
+    briefs,
+    imageQueries,
+    videoQueries,
+    sfxQueries,
+    finalDurationSec: durationSec,
+  };
 }
 
 /**
- * Generates bespoke cross-device AI Motion Graphics blueprints (`AiMotionScene` rendered identically
- * via native Canvas 2D on Remotion + mobile/desktop browsers) blended with 1 strict Vision-verified photo.
+ * Generates bespoke runtime AI motion graphics + Nano Banana AI imagery + Open-Source B-roll video.
  */
 export async function generateRuntimeMotionScenesCore(
   apiKey: string,
@@ -1163,53 +1185,114 @@ export async function generateRuntimeMotionScenesCore(
   briefs: Map<string, string>,
   style: StyleDNA,
   imageQueries: Map<string, string> = new Map(),
-  photoResolver?: (query: string) => Promise<{ url: string; query: string } | null>
+  videoQueries: Map<string, string> = new Map(),
+  nanoBananaResolver?: (
+    prompt: string,
+    mode: 'fullscreen' | 'split_pip' | 'overlay',
+    spokenContext: string
+  ) => Promise<{ url: string; query: string } | null>,
+  openVideoResolver?: (
+    query: string,
+    seed: string
+  ) => Promise<{ url: string; query: string } | null>
 ): Promise<void> {
   const motionSegs = segments.filter((s) => s.type === 'motion_highlight');
   if (motionSegs.length === 0) return;
 
-  // Fetch ONLY single concrete visual subjects explicitly requested by Stage 1B Director or Inspector
-  const photoJobs: BatchPhotoQueryItem[] = [];
+  // 1. Resolve Nano Banana AI images (strictly Nano Banana — no fallback templates/scraping)
+  const resolvedImages = new Map<string, string>();
+  const resolvedVideos = new Map<string, string>();
+
+  const imageJobs: Array<{
+    segId: string;
+    prompt: string;
+    mode: 'fullscreen' | 'split_pip' | 'overlay';
+    spokenContext: string;
+  }> = [];
+  const videoJobs: Array<{ segId: string; query: string }> = [];
+
   for (let i = 0; i < Math.min(motionSegs.length, 6); i++) {
     const seg = motionSegs[i];
     const rm = seg.runtimeMotion;
-    if (rm?.imageUrl) continue;
-    const explicitQ = (imageQueries.get(seg.id) || rm?.mediaQuery || '').trim();
-    if (!explicitQ) continue;
-
-    const spokenContext = seg.words.map((w) => w.text).join(' ').trim();
-    photoJobs.push({
-      key: seg.id,
-      query: explicitQ,
-      spokenContext: spokenContext || rm?.headline || rm?.label || explicitQ,
-    });
-  }
-
-  const batchPhotos = photoResolver
-    ? new Map(
-        await Promise.all(
-          photoJobs.map(async (job) => {
-            const p = await photoResolver(job.query).catch(() => null);
-            return [
-              job.key,
-              {
-                primary: p ? { dataUrl: p.url, query: p.query, mimeType: 'image/jpeg' } : null,
-              },
-            ] as const;
-          })
-        )
-      )
-    : await fetchBatchPhotosWithVision(photoJobs);
-
-  const resolvedPhotoUrls = new Map<string, string>();
-  const sceneRequests = motionSegs.slice(0, 6).map((seg) => {
-    const rm = seg.runtimeMotion;
-    const fetched = batchPhotos.get(seg.id);
-    const primaryUrl = rm?.imageUrl || fetched?.primary?.dataUrl || null;
-    if (primaryUrl) {
-      resolvedPhotoUrls.set(seg.id, primaryUrl);
+    if (rm?.imageUrl) {
+      resolvedImages.set(seg.id, rm.imageUrl);
+      continue;
+    }
+    if (rm?.videoBrollUrl) {
+      resolvedVideos.set(seg.id, rm.videoBrollUrl);
+      continue;
     }
 
+    const imgQ = (imageQueries.get(seg.id) || '').trim();
+    const vidQ = (videoQueries.get(seg.id) || '').trim();
+    const explicitQ = (rm?.mediaQuery || '').trim();
+    const spokenContext = seg.words.map((w) => w.text).join(' ').trim() || rm?.headline || rm?.label || '';
+
+    if (vidQ) {
+      videoJobs.push({ segId: seg.id, query: vidQ });
+    } else if ((imgQ || explicitQ) && imageJobs.length < 3) {
+      imageJobs.push({
+        segId: seg.id,
+        prompt: imgQ || explicitQ,
+        mode: rm?.mode || 'split_pip',
+        spokenContext,
+      });
+    }
+  }
+
+  // Run Nano Banana image gen & Open-Source Video lookup concurrently!
+  const imgPromises =
+    apiKey && imageJobs.length > 0
+      ? imageJobs.map(async (job) => {
+          if (nanoBananaResolver) {
+            const res = await nanoBananaResolver(job.prompt, job.mode, job.spokenContext);
+            if (res?.url) resolvedImages.set(job.segId, res.url);
+            return;
+          }
+          const res = await generateNanoBananaImage({
+            apiKey,
+            subjectPrompt: job.prompt,
+            spokenContext: job.spokenContext,
+            aspectRatio: job.mode === 'fullscreen' ? '9:16' : '1:1',
+            paletteColors: {
+              bg: style.cardBgColor,
+              primary: style.primaryAccent,
+              secondary: style.secondaryAccent,
+            },
+            colorGrade: style.runtimeEffectRecipe?.colorGrade,
+          });
+          if (res?.dataUrl) {
+            resolvedImages.set(job.segId, res.dataUrl);
+          }
+        })
+      : [];
+
+  const vidPromises = videoJobs.map(async (job, idx) => {
+    try {
+      if (openVideoResolver) {
+        const res = await openVideoResolver(job.query, `${job.segId}_${idx}`);
+        if (res?.url) resolvedVideos.set(job.segId, res.url);
+        return;
+      }
+      const res = await resolveOpenSourceVideoAsset(job.query, `${job.segId}_${idx}`, 3_900_000);
+      if (res?.url) {
+        resolvedVideos.set(
+          job.segId,
+          `/api/media-proxy?url=${encodeURIComponent(res.url)}`
+        );
+      }
+    } catch {
+      // Fall back cleanly to AI vector scene if open video lookup fails
+    }
+  });
+
+  // Note: await imgPromises WITHOUT swallowing Nano Banana billing/quota errors so user gets honest feedback
+  await Promise.all([Promise.all(imgPromises), Promise.all(vidPromises)]);
+
+  const sceneRequests = motionSegs.slice(0, 6).map((seg) => {
+    const rm = seg.runtimeMotion;
+    const primaryImg = resolvedImages.get(seg.id) || rm?.imageUrl || null;
+    const brollVid = resolvedVideos.get(seg.id) || rm?.videoBrollUrl || null;
     const spokenText = seg.words.map((w) => w.text).join(' ').trim();
     const spokenMetric =
       (rm?.metricValue && rm.metricValue.trim()) || extractSpokenMetricToken(spokenText);
@@ -1224,60 +1307,52 @@ export async function generateRuntimeMotionScenesCore(
       brief:
         briefs.get(seg.id) ||
         rm?.label ||
-        'Bespoke animated editorial motion graphic tailored to spoken insight',
-      hasVerifiedPhoto: Boolean(primaryUrl),
-      photoSubject: fetched?.primary?.query || rm?.mediaQuery || null,
+        'Bespoke runtime AI motion graphic matched to reference video aesthetic',
+      hasNanoBananaImage: Boolean(primaryImg),
+      hasOpenSourceVideo: Boolean(brollVid),
     };
   });
 
   if (apiKey) {
-    const motionModel = process.env.GEMINI_MOTION_MODEL || 'gemini-3-flash-preview';
     const cardPalette = style.cardBgColor || '#17143A';
     const isLightPalette = /^#(?:F|E|D)[0-9A-F]{5}$/i.test(cardPalette.trim());
-    const isRedMarkerStyle =
-      style.id === 'sample_3_grid_redbox' || (style.primaryAccent || '').toUpperCase() === '#D90429';
+    const isRedAccent = (style.primaryAccent || '').toUpperCase() === '#D90429';
 
     try {
-      const prompt = `You are an elite Apple Keynote / Ali Abdaal / Linear / Kurzgesagt Motion Graphics Art Director.
-Design custom, bespoke animated Canvas/SVG vector motion graphics scenes for these ${sceneRequests.length} vertical (1080x1920) Reel beats.
-CRITICAL: NEVER use boring canned identical layouts — craft custom SVG vector drawings ("svg_path" with clean "pathD" in 0..100 box), growth charts, animated rings, arrows, & kinetic typography matched to EACH sentence's meaning!
+      const prompt = `You are a Principal Motion-Graphics Art Director crafting bespoke runtime Canvas/SVG visuals for a vertical (1080x1920) Reel.
+ZERO templates! Design custom artwork & animated motion layers matching the Cloned Reference Video Style:
+- Reference Name: "${style.presetName || 'Reference Style'}"
+- Backdrop Palette: ${cardPalette} (${isLightPalette ? 'editorial light -> pair with crisp #17143A ink & vibrant accents' : 'deep studio backdrop -> pair with crisp #FFFFFF type & neon highlights'})
+- Primary Accent: ${style.primaryAccent || '#6B2CF5'} | Secondary Accent: ${style.secondaryAccent || '#BFFF0A'}
+- Color Grade Mood: ${style.runtimeEffectRecipe?.colorGrade || 'neutral'}
+${isRedAccent ? '- Bold crimson accent matches red_marker headline boxes & editorial_grid backgrounds!' : ''}
 
-EDITING LOOK PALETTE:
-- Style Look: ${style.presetName || 'Editorial'}
-- Recommended Card Bg: ${cardPalette} (${isLightPalette ? 'editorial light backdrop; pair with dark #17143A strokes & high contrast' : 'deep studio backdrop; pair with crisp #FFFFFF typography & glowing accents'})
-- Primary Accent: ${style.primaryAccent || '#5546FF'}
-- Secondary Accent: ${style.secondaryAccent || '#BFFF0A'}
-${isRedMarkerStyle ? '- Look 3 Signature: Prefer bgStyle="editorial_grid" and headlineStyle="red_marker" (#D90429 bold highlight box) on punch statements!' : ''}
-
-SCENES TO DESIGN (ALL IN ONE RESPONSE):
+SCENES TO DESIGN ON THE SPOT (ALL IN ONE RESPONSE):
 ${JSON.stringify(sceneRequests)}
 
 DESIGN RULES PER SCENE:
-1. Custom SVG Illustrations ("kind": "svg_path"):
-   - Write crisp, unmistakable custom vector "pathD" strings inside a 0..100 x 0..100 viewBox (e.g. lightning bolt, rocket, sprout/leaf, heart, clock, shield, flame, brain wave, globe, trophy, mountain, star/diamond) tailored to THAT beat's topic!
-   - Use "anim": "draw_stroke" or "float_y" or "pulse_scale".
-2. Visual Elements Mix (1 to 3 distinct slots in "vectors[]", NEVER putting two main heroes in the same slot):
-   - Use "slot": "center_hero" for wide centerpiece visuals ("svg_path", "chart_bars", "trend_line", "progress_ring", or "checklist_pills") when "hasVerifiedPhoto": false. Corner/wing accents ("top_left_accent", "top_right_accent", "left_wing", "right_wing") should use compact icons ("spark_star", "orbit_ring", "arrow_pointer", or "svg_path")!
-   - When "hasVerifiedPhoto": true: set "photoLayout" to "floating_card" or "tilted_badge", and use ONLY accent slots ("top_left_accent", "top_right_accent", "left_wing", "right_wing") for 1-2 surrounding decorative vector accents ("spark_star", "arrow_pointer", "svg_path") so the center photo stays sharp!
-   - Never assign two items to the same "slot". Keep "delayMs" staggered cleanly (60, 180, 300).
-3. STRICT ZERO FAKE NUMBERS: NEVER invent fake "10X" or "100%" or arbitrary % metrics! Only put a number in "kickerBadge" or "centerLabel" if "spokenMetric" is non-null.
-4. Vary "bgStyle" ("editorial_grid", "radial_glow", "gradient_mesh", "solid") & "headlineStyle" tastefully matching the chosen Look.`;
+1. Custom Vector Artwork ("kind": "svg_path"):
+   - Write distinctive custom SVG "pathD" illustrations in a 0..100 x 0..100 coordinate space tailored to each sentence's exact meaning (rocket, brain circuit, flame, crown, shield, clock, sparkle burst, waveform, coin stack, mountain peak, lightning, compass, lens).
+   - Animate smoothly using "draw_stroke", "float_y", "pulse_scale", "spin_slow", or "grow_up".
+2. Composition Without Collisions:
+   - When BOTH "hasNanoBananaImage": false AND "hasOpenSourceVideo": false -> place a centerpiece hero visual in "center_hero" ("svg_path", "chart_bars", "trend_line", "progress_ring", or "checklist_pills") plus 1-2 corner accents ("top_left_accent", "top_right_accent", "left_wing", "right_wing").
+   - When "hasNanoBananaImage": true OR "hasOpenSourceVideo": true -> keep the center clean ("photoLayout": "floating_card" or "tilted_badge") and place ONLY 1-2 surrounding decorative vector accents in corner/wing slots!
+   - Never reuse the same "slot" inside one scene.
+3. ZERO FAKE NUMBERS: NEVER invent fake metrics like "10X" or "100%". Only include numbers in "kickerBadge" or "centerLabel" when "spokenMetric" is present.`;
 
-      const json = await callGeminiWithRetry(
+      const json = await callSingleGeminiModel(
         apiKey,
-        motionModel,
         {
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
-            temperature: 0.5,
+            temperature: 0.55,
             maxOutputTokens: 8192,
             responseMimeType: 'application/json',
             responseSchema: STAGE2_MOTION_SCHEMA,
             thinkingConfig: { thinkingLevel: 'low' },
           },
         },
-        [motionModel, 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'],
-        18000
+        24000
       );
 
       const txt = json?.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -1288,20 +1363,24 @@ DESIGN RULES PER SCENE:
             const target = motionSegs.find((m) => m.id === sc.segmentId);
             if (!target || !sc.headline) continue;
 
-            const verifiedPhotoUrl = resolvedPhotoUrls.get(target.id);
+            const nbImgUrl = resolvedImages.get(target.id);
+            const osVidUrl = resolvedVideos.get(target.id);
+            const hasCenterMedia = Boolean(nbImgUrl || osVidUrl);
+
             const usedSlots = new Set<string>();
-            const defaultSlotOrder = verifiedPhotoUrl
+            const defaultSlotOrder = hasCenterMedia
               ? ['top_right_accent', 'top_left_accent', 'right_wing', 'left_wing']
               : ['center_hero', 'top_right_accent', 'top_left_accent', 'right_wing'];
             const safeVectors = Array.isArray(sc.vectors)
               ? sc.vectors.slice(0, 4).map((v: any, vIdx: number) => {
                   let chosenSlot: string = v?.slot || defaultSlotOrder[vIdx % defaultSlotOrder.length];
-                  if (verifiedPhotoUrl && chosenSlot === 'center_hero') {
+                  if (hasCenterMedia && chosenSlot === 'center_hero') {
                     chosenSlot = 'top_right_accent';
                   }
                   if (usedSlots.has(chosenSlot)) {
                     chosenSlot =
-                      defaultSlotOrder.find((s) => !usedSlots.has(s)) || defaultSlotOrder[vIdx % defaultSlotOrder.length];
+                      defaultSlotOrder.find((s) => !usedSlots.has(s)) ||
+                      defaultSlotOrder[vIdx % defaultSlotOrder.length];
                   }
                   usedSlots.add(chosenSlot);
                   return {
@@ -1322,20 +1401,20 @@ DESIGN RULES PER SCENE:
               : [];
 
             const aiScene: AiMotionScene = {
-              bgStyle: sc.bgStyle || (isRedMarkerStyle ? 'editorial_grid' : 'radial_glow'),
+              bgStyle: sc.bgStyle || (isRedAccent ? 'editorial_grid' : 'radial_glow'),
               bgColor: sc.bgColor || cardPalette,
-              accentColor: sc.accentColor || style.primaryAccent || '#5546FF',
+              accentColor: sc.accentColor || style.primaryAccent || '#6B2CF5',
               secondaryAccent: sc.secondaryAccent || style.secondaryAccent || '#BFFF0A',
               entrance: sc.entrance || 'pop_spring',
               headline: String(sc.headline).trim().slice(0, 44),
               headlineStyle:
-                sc.headlineStyle || (isRedMarkerStyle ? 'red_marker' : 'sans_bold'),
+                sc.headlineStyle || (isRedAccent ? 'red_marker' : 'sans_bold'),
               subline: typeof sc.subline === 'string' ? sc.subline.trim().slice(0, 56) : undefined,
               kickerBadge:
                 typeof sc.kickerBadge === 'string' && sc.kickerBadge.trim()
                   ? sc.kickerBadge.trim().slice(0, 22)
                   : undefined,
-              photoLayout: verifiedPhotoUrl
+              photoLayout: hasCenterMedia
                 ? sc.photoLayout && sc.photoLayout !== 'none'
                   ? sc.photoLayout
                   : 'floating_card'
@@ -1352,7 +1431,8 @@ DESIGN RULES PER SCENE:
               subline: aiScene.subline,
               metricValue: target.runtimeMotion?.metricValue,
               mediaQuery: target.runtimeMotion?.mediaQuery,
-              imageUrl: verifiedPhotoUrl || target.runtimeMotion?.imageUrl,
+              imageUrl: nbImgUrl || target.runtimeMotion?.imageUrl,
+              videoBrollUrl: osVidUrl || target.runtimeMotion?.videoBrollUrl,
               bgColor: aiScene.bgColor,
               aiScene,
             };
@@ -1361,7 +1441,7 @@ DESIGN RULES PER SCENE:
       }
     } catch (err) {
       console.warn(
-        'Stage 2 AI motion graphics fell back cleanly to local vector/photo engine:',
+        'Stage 2 AI motion graphics fell back cleanly to local vector builder:',
         err instanceof Error ? err.message : err
       );
     }
@@ -1370,7 +1450,8 @@ DESIGN RULES PER SCENE:
   for (let i = 0; i < motionSegs.length; i++) {
     const seg = motionSegs[i];
     if (!seg.runtimeMotion?.aiScene) {
-      const primaryUrl = resolvedPhotoUrls.get(seg.id) || seg.runtimeMotion?.imageUrl || null;
+      const nbImg = resolvedImages.get(seg.id) || seg.runtimeMotion?.imageUrl || null;
+      const osVid = resolvedVideos.get(seg.id) || seg.runtimeMotion?.videoBrollUrl || null;
       const spokenFull = seg.words.map((w) => w.text).join(' ');
       seg.runtimeMotion = buildStyledVectorFallback({
         label:
@@ -1384,7 +1465,8 @@ DESIGN RULES PER SCENE:
           (style.layoutMode === 'fullscreen_aroll' ? 'fullscreen' : 'split_pip'),
         style,
         variantSeed: i,
-        photoDataUrl: primaryUrl,
+        photoDataUrl: nbImg,
+        videoBrollUrl: osVid,
         metricValue: seg.runtimeMotion?.metricValue || extractSpokenMetricToken(spokenFull),
       });
     }
@@ -1392,8 +1474,7 @@ DESIGN RULES PER SCENE:
 }
 
 /**
- * Serverless Stage 1: Verbatim Audio ASR + Editorial Tight-Cut Timeline + Sound Recipe
- * (Fast <8s response on Vercel Serverless; returns project + motion slots for Stage 2 `/api/motion`).
+ * Serverless Stage 1: Verbatim Audio ASR + Reference-Matched Cut/Angle/Transition Timeline
  */
 export async function generateCaptionsTimelineFromAudio(
   input: ServerlessCaptionsInput
@@ -1401,10 +1482,10 @@ export async function generateCaptionsTimelineFromAudio(
   project: ReelProject;
   motionBriefs: Record<string, string>;
   motionImageQueries: Record<string, string>;
+  motionVideoQueries: Record<string, string>;
   sfxQueries: Record<string, string>;
 }> {
   const apiKey = process.env.GEMINI_API_KEY;
-  const stage1Model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is missing in server environment variables');
   }
@@ -1418,7 +1499,7 @@ export async function generateCaptionsTimelineFromAudio(
     input.speechWindows
   );
 
-  const asrJson = await callGeminiWithRetry(apiKey, stage1Model, {
+  const asrJson = await callSingleGeminiModel(apiKey, {
     contents: [
       {
         parts: [
@@ -1452,20 +1533,24 @@ export async function generateCaptionsTimelineFromAudio(
     input.speechWindows
   );
 
+  const resolvedStyle: StyleDNA = {
+    ...DEFAULT_STYLE_DNA,
+    ...input.style,
+  };
+
   let directorParsed: any = {};
   if (verbatimWords.length > 0) {
     try {
       const directorPrompt = buildStage1DirectorPrompt(
         input.durationSec,
         verbatimWords,
-        input.style,
-        input.speechWindows,
-        input.editingStyleId
+        resolvedStyle,
+        input.speechWindows
       );
-      const directorJson = await callGeminiWithRetry(apiKey, stage1Model, {
+      const directorJson = await callSingleGeminiModel(apiKey, {
         contents: [{ parts: [{ text: directorPrompt }] }],
         generationConfig: {
-          temperature: 0.3,
+          temperature: 0.35,
           responseMimeType: 'application/json',
           responseSchema: STAGE1B_DIRECTOR_SCHEMA,
           thinkingConfig: { thinkingLevel: 'low' },
@@ -1483,27 +1568,7 @@ export async function generateCaptionsTimelineFromAudio(
     }
   }
 
-  let resolvedStyle: StyleDNA = { ...DEFAULT_STYLE_DNA, ...input.style };
-  const chosenPreset =
-    WORLDWIDE_EDITING_PRESETS.find((p) => p.id === directorParsed.chosenEditingStyleId) ||
-    WORLDWIDE_EDITING_PRESETS.find((p) => p.id === input.editingStyleId);
-  if (chosenPreset && (!input.editingStyleId || input.editingStyleId === 'auto_ai_best')) {
-    resolvedStyle = {
-      ...resolvedStyle,
-      ...chosenPreset.stylePatch,
-      preferredTransition: 'none',
-      bgmEnabled: input.style.bgmEnabled ?? true,
-      sfxEnabled: false,
-    };
-  } else {
-    resolvedStyle = {
-      ...resolvedStyle,
-      preferredTransition: 'none',
-      sfxEnabled: false,
-    };
-  }
-
-  const { segments, briefs, imageQueries, sfxQueries, finalDurationSec } =
+  const { segments, briefs, imageQueries, videoQueries, sfxQueries, finalDurationSec } =
     buildContiguousTimelineFromWords(
       directorParsed.segments,
       directorParsed.wordStyles,
@@ -1526,7 +1591,9 @@ export async function generateCaptionsTimelineFromAudio(
     directorParsed.customBgmSpec && Array.isArray(directorParsed.customBgmSpec.chords)
       ? (directorParsed.customBgmSpec as CustomBgmSpec)
       : {
-          moodLabel: `${resolvedStyle.presetName || 'modern'} upbeat electronic beat`,
+          moodLabel:
+            resolvedStyle.bgmMoodHint ||
+            `${resolvedStyle.presetName || 'reference'} instrumental beat`,
           bpm: 108,
           instrument: 'warm_rhodes',
           drumStyle: 'soft_lofi',
@@ -1548,7 +1615,7 @@ export async function generateCaptionsTimelineFromAudio(
     languageId: input.languageId,
     customLanguageName: input.customLanguageName,
     captionMode: input.captionMode,
-    editingStyleId: chosenPreset?.id || input.editingStyleId || 'auto_ai_best',
+    editingStyleId: resolvedStyle.id,
     style: resolvedStyle,
     rawMaterialsPlan:
       typeof directorParsed.rawMaterialsPlan === 'string'
@@ -1562,6 +1629,7 @@ export async function generateCaptionsTimelineFromAudio(
     project,
     motionBriefs: Object.fromEntries(briefs.entries()),
     motionImageQueries: Object.fromEntries(imageQueries.entries()),
+    motionVideoQueries: Object.fromEntries(videoQueries.entries()),
     sfxQueries: Object.fromEntries(sfxQueries.entries()),
   };
 }

@@ -18,6 +18,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       segments?: TimelineSegment[];
       briefs?: Record<string, string>;
       imageQueries?: Record<string, string>;
+      videoQueries?: Record<string, string>;
       style?: StyleDNA;
     };
 
@@ -29,9 +30,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const segmentsCopy = JSON.parse(JSON.stringify(body.segments)) as TimelineSegment[];
     const briefsMap = new Map<string, string>(Object.entries(body.briefs || {}));
     const queriesMap = new Map<string, string>(Object.entries(body.imageQueries || {}));
+    const videoQueriesMap = new Map<string, string>(Object.entries(body.videoQueries || {}));
     const style = { ...DEFAULT_STYLE_DNA, ...(body.style || {}) };
 
-    await generateRuntimeMotionScenesCore(apiKey, segmentsCopy, briefsMap, style, queriesMap);
+    await generateRuntimeMotionScenesCore(
+      apiKey,
+      segmentsCopy,
+      briefsMap,
+      style,
+      queriesMap,
+      videoQueriesMap
+    );
 
     const scenesById: Record<string, TimelineSegment['runtimeMotion']> = {};
     for (const seg of segmentsCopy) {

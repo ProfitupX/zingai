@@ -14,10 +14,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const apiKey = process.env.GEMINI_API_KEY || '';
-    const { segment, brief, imageQuery, style } = (req.body || {}) as {
+    const { segment, brief, imageQuery, videoQuery, style } = (req.body || {}) as {
       segment?: TimelineSegment;
       brief?: string;
       imageQuery?: string;
+      videoQuery?: string;
       style?: StyleDNA;
     };
 
@@ -27,8 +28,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const resolvedStyle = { ...DEFAULT_STYLE_DNA, ...(style || {}) };
-    const nextImageQuery =
-      typeof imageQuery === 'string' ? imageQuery.trim() : segment.runtimeMotion?.mediaQuery;
+    const nextImageQuery = typeof imageQuery === 'string' ? imageQuery.trim() : '';
+    const nextVideoQuery = typeof videoQuery === 'string' ? videoQuery.trim() : '';
     const segClone: TimelineSegment = {
       ...segment,
       type: 'motion_highlight',
@@ -40,8 +41,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         subline: segment.runtimeMotion?.subline,
         metricValue: segment.runtimeMotion?.metricValue,
         badgeText: segment.runtimeMotion?.badgeText,
-        mediaQuery: nextImageQuery,
+        mediaQuery: nextImageQuery || nextVideoQuery || segment.runtimeMotion?.mediaQuery,
         imageUrl: typeof imageQuery === 'string' ? undefined : segment.runtimeMotion?.imageUrl,
+        videoBrollUrl:
+          typeof videoQuery === 'string' || (typeof imageQuery === 'string' && imageQuery.trim())
+            ? undefined
+            : segment.runtimeMotion?.videoBrollUrl,
         secondaryImageUrl: undefined,
         aiScene: undefined,
         html: '',
@@ -56,16 +61,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       'Key storytelling highlight';
     const briefs = new Map<string, string>([[segClone.id, fallbackBrief]]);
     const imgQueries = new Map<string, string>();
-    if (typeof imageQuery === 'string' && imageQuery.trim()) {
-      imgQueries.set(segClone.id, imageQuery.trim());
-    }
+    const vidQueries = new Map<string, string>();
+    if (nextImageQuery) imgQueries.set(segClone.id, nextImageQuery);
+    if (nextVideoQuery) vidQueries.set(segClone.id, nextVideoQuery);
 
-    await generateRuntimeMotionScenesCore(apiKey, [segClone], briefs, resolvedStyle, imgQueries);
+    await generateRuntimeMotionScenesCore(
+      apiKey,
+      [segClone],
+      briefs,
+      resolvedStyle,
+      imgQueries,
+      vidQueries
+    );
     res.status(200).json({ runtimeMotion: segClone.runtimeMotion });
   } catch (err) {
     console.error('Vercel regenerate motion API error:', err);
     res.status(500).json({
-      error: err instanceof Error ? err.message : 'Failed to regenerate motion illustration',
+      error: err instanceof Error ? err.message : 'Failed to regenerate motion scene',
     });
   }
 }
