@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { ReelProject, TimelineSegment } from '../types/timeline';
+import { OverlayTrackItem, ReelProject, TimelineSegment } from '../types/timeline';
 
 export function repackSegmentsContiguously(segments: TimelineSegment[]): {
   segments: TimelineSegment[];
@@ -9,23 +9,29 @@ export function repackSegmentsContiguously(segments: TimelineSegment[]): {
   const packed: TimelineSegment[] = [];
 
   for (const seg of segments) {
+    const rate = Math.max(0.5, Math.min(2.0, seg.playbackRate ?? 1.0));
     const srcDur = Math.max(0.25, +(seg.sourceEndSec - seg.sourceStartSec).toFixed(3));
-    const shift = cursor - seg.startSec;
+    const nextDur = Math.max(0.25, +(srcDur / rate).toFixed(3));
+    const prevDur = Math.max(0.25, seg.endSec - seg.startSec);
+    const timeRatio = nextDur / prevDur;
+
     const newStart = +cursor.toFixed(3);
-    const newEnd = +(cursor + srcDur).toFixed(3);
+    const newEnd = +(cursor + nextDur).toFixed(3);
 
     packed.push({
       ...seg,
+      playbackRate: rate,
       startSec: newStart,
       endSec: newEnd,
-      words: seg.words.map((w) => ({
-        ...w,
-        startSec: +Math.max(newStart, Math.min(newEnd - 0.06, w.startSec + shift)).toFixed(3),
-        endSec: +Math.min(
-          newEnd,
-          Math.max(newStart + 0.06, w.endSec + shift)
-        ).toFixed(3),
-      })),
+      words: seg.words.map((w) => {
+        const relStart = Math.max(0, w.startSec - seg.startSec) * timeRatio;
+        const relEnd = Math.max(relStart + 0.06, (w.endSec - seg.startSec) * timeRatio);
+        return {
+          ...w,
+          startSec: +Math.max(newStart, Math.min(newEnd - 0.06, newStart + relStart)).toFixed(3),
+          endSec: +Math.min(newEnd, Math.max(newStart + 0.06, newStart + relEnd)).toFixed(3),
+        };
+      }),
     });
     cursor = newEnd;
   }
@@ -48,6 +54,7 @@ export function splitProjectSegment(
   const dur = seg.endSec - seg.startSec;
   if (dur < 0.7) return project;
 
+  const rate = Math.max(0.5, Math.min(2.0, seg.playbackRate ?? 1.0));
   const splitAt =
     typeof playheadSec === 'number' &&
     playheadSec > seg.startSec + 0.3 &&
@@ -55,8 +62,8 @@ export function splitProjectSegment(
       ? +playheadSec.toFixed(3)
       : +(seg.startSec + dur / 2).toFixed(3);
 
-  const srcOffset = splitAt - seg.startSec;
-  const srcSplit = +(seg.sourceStartSec + srcOffset).toFixed(3);
+  const srcOffset = (splitAt - seg.startSec) * rate;
+  const srcSplit = +Math.min(seg.sourceEndSec - 0.25, seg.sourceStartSec + srcOffset).toFixed(3);
 
   const firstHalf: TimelineSegment = {
     ...seg,
@@ -77,9 +84,14 @@ export function splitProjectSegment(
     endSec: seg.endSec,
     sourceStartSec: srcSplit,
     sourceEndSec: seg.sourceEndSec,
+    playbackRate: rate,
+    volume: seg.volume,
+    muted: seg.muted,
+    flipH: seg.flipH,
     zoomFrom: 1.0,
     zoomTo: project.style.zoomIntensity,
     transitionIn: 'none',
+    runtimeEffect: seg.runtimeEffect,
     words: seg.words
       .filter((w) => w.startSec >= splitAt)
       .map((w) => ({
@@ -108,18 +120,19 @@ export function trimProjectSegment(
   const seg = project.segments.find((s) => s.id === segId);
   if (!seg) return project;
 
+  const rate = Math.max(0.5, Math.min(2.0, seg.playbackRate ?? 1.0));
   const maxSourceLimit = Math.max(project.sourceDurationSec || seg.sourceEndSec + 10, seg.sourceEndSec);
   const newSrcStart = +Math.max(
     0,
-    Math.min(seg.sourceEndSec - 0.35, seg.sourceStartSec + headDeltaSec)
+    Math.min(seg.sourceEndSec - 0.35, seg.sourceStartSec + headDeltaSec * rate)
   ).toFixed(3);
   const newSrcEnd = +Math.min(
     maxSourceLimit,
-    Math.max(newSrcStart + 0.35, seg.sourceEndSec + tailDeltaSec)
+    Math.max(newSrcStart + 0.35, seg.sourceEndSec + tailDeltaSec * rate)
   ).toFixed(3);
 
-  const actualHeadDelta = newSrcStart - seg.sourceStartSec;
-  const actualTailDelta = newSrcEnd - seg.sourceEndSec;
+  const actualHeadDelta = (newSrcStart - seg.sourceStartSec) / rate;
+  const actualTailDelta = (newSrcEnd - seg.sourceEndSec) / rate;
   const absTrimStart = seg.startSec + actualHeadDelta;
   const absTrimEnd = seg.endSec + actualTailDelta;
 
@@ -128,13 +141,13 @@ export function trimProjectSegment(
     sourceStartSec: newSrcStart,
     sourceEndSec: newSrcEnd,
     startSec: +seg.startSec.toFixed(3),
-    endSec: +(seg.startSec + (newSrcEnd - newSrcStart)).toFixed(3),
+    endSec: +(seg.startSec + (newSrcEnd - newSrcStart) / rate).toFixed(3),
     words: seg.words
       .filter((w) => w.endSec > absTrimStart + 0.04 && w.startSec < absTrimEnd - 0.04)
       .map((w) => {
         const shiftedStart = w.startSec - actualHeadDelta;
         const shiftedEnd = w.endSec - actualHeadDelta;
-        const maxWordEnd = seg.startSec + (newSrcEnd - newSrcStart);
+        const maxWordEnd = seg.startSec + (newSrcEnd - newSrcStart) / rate;
         return {
           ...w,
           startSec: +Math.max(seg.startSec, Math.min(maxWordEnd - 0.06, shiftedStart)).toFixed(3),
@@ -146,6 +159,26 @@ export function trimProjectSegment(
   const nextSegs = project.segments.map((s) => (s.id === segId ? trimmedSeg : s));
   const repacked = repackSegmentsContiguously(nextSegs);
 
+  return {
+    ...project,
+    durationSec: repacked.durationSec,
+    segments: repacked.segments,
+  };
+}
+
+export function duplicateProjectSegment(project: ReelProject, segId: string): ReelProject {
+  const idx = project.segments.findIndex((s) => s.id === segId);
+  if (idx === -1) return project;
+  const orig = project.segments[idx];
+  const clone: TimelineSegment = {
+    ...orig,
+    id: uuidv4(),
+    words: orig.words.map((w) => ({ ...w, id: uuidv4() })),
+    runtimeMotion: orig.runtimeMotion ? { ...orig.runtimeMotion } : undefined,
+  };
+  const nextSegs = [...project.segments];
+  nextSegs.splice(idx + 1, 0, clone);
+  const repacked = repackSegmentsContiguously(nextSegs);
   return {
     ...project,
     durationSec: repacked.durationSec,
@@ -182,5 +215,39 @@ export function reorderProjectSegment(
     ...project,
     durationSec: repacked.durationSec,
     segments: repacked.segments,
+  };
+}
+
+export function addOverlayTrackItem(
+  project: ReelProject,
+  item: Omit<OverlayTrackItem, 'id'>
+): { project: ReelProject; itemId: string } {
+  const created: OverlayTrackItem = {
+    ...item,
+    id: uuidv4(),
+  };
+  return {
+    itemId: created.id,
+    project: {
+      ...project,
+      overlayItems: [...(project.overlayItems || []), created],
+    },
+  };
+}
+
+export function updateOverlayTrackItem(
+  project: ReelProject,
+  updated: OverlayTrackItem
+): ReelProject {
+  return {
+    ...project,
+    overlayItems: (project.overlayItems || []).map((o) => (o.id === updated.id ? updated : o)),
+  };
+}
+
+export function deleteOverlayTrackItem(project: ReelProject, itemId: string): ReelProject {
+  return {
+    ...project,
+    overlayItems: (project.overlayItems || []).filter((o) => o.id !== itemId),
   };
 }

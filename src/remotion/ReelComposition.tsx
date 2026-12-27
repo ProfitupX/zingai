@@ -12,6 +12,7 @@ import { computeSegmentCameraTransform } from '../lib/canvasCaptionRenderer';
 import { buildCssFilterForVisualEffect } from '../lib/runtimeEffectsRenderer';
 import { ReelProject, TimelineSegment } from '../types/timeline';
 import { KineticCaptionLayer } from './components/KineticCaptionLayer';
+import { OverlayTrackLayer } from './components/OverlayTrackLayer';
 import { RuntimeEffectOverlay } from './components/RuntimeEffectOverlay';
 import { RuntimeMotionFrame } from './components/RuntimeMotionFrame';
 import { SafeZoneOverlay } from './components/SafeZoneOverlay';
@@ -51,8 +52,18 @@ export function buildContiguousMediaRuns(segments: TimelineSegment[]): Contiguou
     const prev = runs[runs.length - 1];
     const isContiguousTimeline = prev && Math.abs(seg.startSec - prev.endSec) <= 0.05;
     const isContiguousSource = prev && Math.abs(seg.sourceStartSec - prev.sourceEndSec) <= 0.05;
+    const prevRate = prev?.segments[0]?.playbackRate ?? 1;
+    const currRate = seg.playbackRate ?? 1;
+    const prevMuted = Boolean(prev?.segments[0]?.muted);
+    const currMuted = Boolean(seg.muted);
+    const prevVol = prev?.segments[0]?.volume ?? 1;
+    const currVol = seg.volume ?? 1;
+    const sameClipAudioSpeed =
+      Math.abs(prevRate - currRate) <= 0.001 &&
+      prevMuted === currMuted &&
+      Math.abs(prevVol - currVol) <= 0.001;
 
-    if (prev && isContiguousTimeline && isContiguousSource) {
+    if (prev && isContiguousTimeline && isContiguousSource && sameClipAudioSpeed) {
       prev.endSec = seg.endSec;
       prev.sourceEndSec = seg.sourceEndSec;
       prev.segments.push(seg);
@@ -114,6 +125,11 @@ const ContinuousMediaRunView: React.FC<{
     activeSeg?.runtimeEffect || project.style.runtimeEffectRecipe
   );
 
+  const playbackRate = Math.max(0.5, Math.min(2, activeSeg?.playbackRate ?? 1));
+  const clipMuted = Boolean(activeSeg?.muted);
+  const clipVolume = clipMuted ? 0 : Math.max(0, Math.min(2, activeSeg?.volume ?? 1));
+  const flipScaleX = activeSeg?.flipH ? -1 : 1;
+
   const sourceStartFrame = Math.max(0, Math.round(run.sourceStartSec * fps));
   const sourceEndFrame = Math.max(
     sourceStartFrame + 1,
@@ -135,11 +151,11 @@ const ContinuousMediaRunView: React.FC<{
               boxShadow: '0 -12px 45px rgba(0, 0, 0, 0.28)',
             }
           : {
-              transform: `scale(${!isFullscreenVisual ? cam.scale : 1}) translate(${
-                !isFullscreenVisual ? cam.panX : 0
-              }px, ${!isFullscreenVisual ? cam.panY : 0}px) rotate(${
-                !isFullscreenVisual ? cam.rotateDeg : 0
-              }deg)`,
+              transform: `scale(${!isFullscreenVisual ? cam.scale * flipScaleX : flipScaleX}, ${
+                !isFullscreenVisual ? cam.scale : 1
+              }) translate(${!isFullscreenVisual ? cam.panX : 0}px, ${
+                !isFullscreenVisual ? cam.panY : 0
+              }px) rotate(${!isFullscreenVisual ? cam.rotateDeg : 0}deg)`,
               transformOrigin: '50% 42%',
               opacity: !isFullscreenVisual ? 1 : 0,
               filter: !isFullscreenVisual ? cssGrade : 'none',
@@ -151,13 +167,16 @@ const ContinuousMediaRunView: React.FC<{
         src={videoUrl}
         startFrom={sourceStartFrame}
         endAt={sourceEndFrame}
+        playbackRate={playbackRate}
+        muted={clipMuted}
+        volume={() => clipVolume}
         style={{
           width: '100%',
           height: '100%',
           objectFit: 'cover',
           filter: isSplitPip ? cssGrade : undefined,
           transform: isSplitPip
-            ? `scale(${cam.scale}) translate(${cam.panX}px, ${cam.panY}px) rotate(${cam.rotateDeg}deg)`
+            ? `scale(${cam.scale * flipScaleX}, ${cam.scale}) translate(${cam.panX}px, ${cam.panY}px) rotate(${cam.rotateDeg}deg)`
             : undefined,
           transformOrigin: '50% 45%',
         }}
@@ -369,6 +388,8 @@ export const ReelComposition: React.FC<ReelCompositionProps> = ({
           </Sequence>
         );
       })}
+
+      <OverlayTrackLayer items={project.overlayItems} />
 
       {showSafeZone && <SafeZoneOverlay />}
     </AbsoluteFill>

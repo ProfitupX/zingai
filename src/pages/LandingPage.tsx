@@ -56,18 +56,18 @@ const PROCESS_CARDS = [
     num: '02',
     bg: '#FF7BCA',
     ink: '#17143A',
-    tag: 'Reference Clone',
-    title: 'CLONE ANY REFERENCE REEL DNA',
-    body: 'Zero templates. Upload any reference Reel and AI clones its exact caption placement, typography, cut angles, color grade & runtime transitions.',
+    tag: '6 Creator Looks',
+    title: 'SIGNATURE STYLES + CAPCUT NLE',
+    body: 'Start with 6 curated creator looks (Red Grid Editorial, Cream Split PiP, Neon Pulse & more) or optionally clone any Reference Reel DNA on demand.',
     icon: Wand2,
   },
   {
     num: '03',
     bg: '#7FE3FF',
     ink: '#17143A',
-    tag: 'Pixabay + AI',
-    title: 'PIXABAY + AI MOTION + B-ROLL',
-    body: 'Creates custom AI motion graphics paired with crisp Pixabay photos, illustrations, transparent vectors, runtime transitions & HD B-roll videos.',
+    tag: 'Live Auto-Edit',
+    title: 'WATCH AI EDIT MULTI-TRACK TIMELINE',
+    body: 'See dead pauses, jump cuts, mixed captions, motion cards & SFX assemble live — then tweak every frame with Speed, Flip, Filters & Overlays.',
     icon: Code2,
   },
   {
@@ -149,9 +149,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
             </h1>
 
             <p className="mx-auto lg:mx-0 max-w-xl text-sm sm:text-base text-white/90 font-medium leading-relaxed">
-              Upload any <strong className="text-[#7FE3FF]">Reference Reel</strong> + up to 60s of raw talking footage. ZingAI cuts{' '}
-              <strong className="text-[#BFFF0A]">stutters, pauses &amp; retakes</strong>, clones exact captions, cut angles &amp; runtime transitions, adds Pixabay photos, illustrations, vectors &amp; HD video —{' '}
-              <strong className="text-[#BFFF0A]">100% real AI, zero templates</strong>!
+              Pick from <strong className="text-[#7FE3FF]">6 Signature Editing Looks</strong> (Red Grid Editorial, Cream Split PiP, Neon Kinetic &amp; more) or{' '}
+              <strong className="text-[#BFFF0A]">optionally clone any Reference Reel</strong>. Watch AI live auto-cut silences &amp; stutters onto a full CapCut-style Multi-Track Timeline!
             </p>
 
             {/* Primary CTA Buttons */}
@@ -178,7 +177,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
             {/* Trust Micro Row */}
             <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 pt-2 text-xs font-semibold text-white/85">
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Reference Video Cloning
+                <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> 6 Signature Styles + Multi-Track NLE
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-[#BFFF0A]" /> Pixabay Photos, Vectors &amp; Video
@@ -214,10 +213,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isSignedIn, onNavigate
             <div className="w-full max-w-[360px] rounded-[30px] border-2 border-[#17143A] bg-[#17143A] p-4 shadow-[8px_8px_0px_#BFFF0A] text-white space-y-3.5">
               <div className="flex items-center justify-between text-[11px] font-bold">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#4335E0] px-2.5 py-1 text-white border border-white/20">
-                  <Film className="w-3 h-3 text-[#BFFF0A]" /> 1080×1920 Studio
+                  <Film className="w-3 h-3 text-[#BFFF0A]" /> 1080×1920 NLE Studio
                 </span>
                 <span className="rounded-full bg-[#FF7BCA] px-2.5 py-1 text-[#17143A] font-extrabold">
-                  Reference DNA Cloned
+                  Red Grid + 6 Looks
                 </span>
               </div>
 

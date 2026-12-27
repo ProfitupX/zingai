@@ -188,6 +188,167 @@ export const RuntimeMotionInspector: React.FC<RuntimeMotionInspectorProps> = ({
         </button>
       </div>
 
+      {/* CapCut 1-Click Motion Card Template Presets */}
+      <div className="rounded-2xl border border-[#E5DDD3] bg-[#FAF6F0] p-2.5 space-y-2">
+        <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-[#17143A]">
+          <span>Motion Card Presets</span>
+          <span className="text-[9px] font-bold text-[#6B645C]">Instant Layout</span>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {[
+            {
+              id: 'red_grid',
+              label: 'Red Grid Marker',
+              apply: () => ({
+                bgColor: '#F3F2EE',
+                headline: motion.headline || defaultBrief,
+                aiScene: {
+                  bgStyle: 'editorial_grid' as const,
+                  bgColor: '#F3F2EE',
+                  accentColor: '#D90429',
+                  secondaryAccent: '#17143A',
+                  entrance: 'pop_spring' as const,
+                  headline: motion.headline || defaultBrief,
+                  headlineStyle: 'red_marker' as const,
+                  subline: motion.subline,
+                  kickerBadge: motion.badgeText || motion.metricValue,
+                  photoLayout: motion.imageUrl ? ('floating_card' as const) : ('none' as const),
+                  vectors: [
+                    {
+                      kind: 'orbit_ring' as const,
+                      slot: 'top_right_accent' as const,
+                      fillColor: '#D90429',
+                      strokeColor: '#17143A',
+                      anim: 'spin_slow' as const,
+                      delayMs: 80,
+                    },
+                    {
+                      kind: 'arrow_pointer' as const,
+                      slot: 'top_left_accent' as const,
+                      pathD: 'M14 78 Q42 22 86 24 M68 12 L88 24 L72 40',
+                      strokeColor: '#D90429',
+                      strokeWidth: 5,
+                      anim: 'draw_stroke' as const,
+                      delayMs: 140,
+                    },
+                  ],
+                },
+              }),
+            },
+            {
+              id: 'stat_bars',
+              label: 'Stat Bar Chart',
+              apply: () => ({
+                bgColor: motion.bgColor || style.cardBgColor || '#F3F2EE',
+                aiScene: {
+                  bgStyle:
+                    (motion.bgColor || style.cardBgColor).toUpperCase() === '#F3F2EE'
+                      ? ('editorial_grid' as const)
+                      : ('radial_glow' as const),
+                  bgColor: motion.bgColor || style.cardBgColor || '#F3F2EE',
+                  accentColor: style.primaryAccent || '#5546FF',
+                  secondaryAccent: style.secondaryAccent || '#BFFF0A',
+                  entrance: 'pop_spring' as const,
+                  headline: motion.headline || defaultBrief,
+                  headlineStyle:
+                    (style.primaryAccent || '').toUpperCase() === '#D90429'
+                      ? ('red_marker' as const)
+                      : ('sans_bold' as const),
+                  subline: motion.subline,
+                  photoLayout: 'none' as const,
+                  vectors: [
+                    {
+                      kind: 'chart_bars' as const,
+                      slot: 'center_hero' as const,
+                      bars: [
+                        { label: 'Before', pct: 34 },
+                        { label: 'Shift', pct: 68 },
+                        { label: 'After', pct: 94 },
+                      ],
+                      fillColor: style.primaryAccent || '#5546FF',
+                      strokeColor: style.secondaryAccent || '#BFFF0A',
+                      anim: 'pop_in' as const,
+                      delayMs: 80,
+                    },
+                  ],
+                },
+              }),
+            },
+            {
+              id: 'progress_ring',
+              label: 'Progress Ring',
+              apply: () => ({
+                bgColor: motion.bgColor || style.cardBgColor || '#17143A',
+                aiScene: {
+                  bgStyle: 'radial_glow' as const,
+                  bgColor: motion.bgColor || style.cardBgColor || '#17143A',
+                  accentColor: style.primaryAccent || '#5546FF',
+                  secondaryAccent: style.secondaryAccent || '#BFFF0A',
+                  entrance: 'pop_spring' as const,
+                  headline: motion.headline || defaultBrief,
+                  headlineStyle: 'sans_bold' as const,
+                  subline: motion.subline,
+                  photoLayout: 'none' as const,
+                  vectors: [
+                    {
+                      kind: 'progress_ring' as const,
+                      slot: 'center_hero' as const,
+                      ringPct: 86,
+                      centerLabel: motion.metricValue || '86%',
+                      fillColor: style.primaryAccent || '#5546FF',
+                      strokeColor: style.secondaryAccent || '#BFFF0A',
+                      anim: 'pop_in' as const,
+                      delayMs: 90,
+                    },
+                  ],
+                },
+              }),
+            },
+            {
+              id: 'checklist_card',
+              label: 'Step Checklist',
+              apply: () => ({
+                bgColor: motion.bgColor || style.cardBgColor || '#F3F2EE',
+                aiScene: {
+                  bgStyle: 'editorial_grid' as const,
+                  bgColor: motion.bgColor || style.cardBgColor || '#F3F2EE',
+                  accentColor: style.primaryAccent || '#D90429',
+                  secondaryAccent: style.secondaryAccent || '#BFFF0A',
+                  entrance: 'pop_spring' as const,
+                  headline: motion.headline || defaultBrief,
+                  headlineStyle: 'red_marker' as const,
+                  photoLayout: 'none' as const,
+                  vectors: [
+                    {
+                      kind: 'checklist_pills' as const,
+                      slot: 'center_hero' as const,
+                      items: [
+                        motion.headline || defaultBrief,
+                        motion.subline || 'Tight auto cuts',
+                        'Kinetic mixed captions',
+                      ].map((s) => s.slice(0, 22)),
+                      fillColor: style.primaryAccent || '#D90429',
+                      strokeColor: style.secondaryAccent || '#BFFF0A',
+                      anim: 'pop_in' as const,
+                      delayMs: 80,
+                    },
+                  ],
+                },
+              }),
+            },
+          ].map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => updateMotion(preset.apply())}
+              className="rounded-xl border border-[#17143A]/20 bg-white px-2 py-1.5 text-[10px] font-extrabold text-[#17143A] hover:border-[#17143A] hover:bg-[#BFFF0A]/25 transition cursor-pointer"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Real AI Motion Graphics + Pixabay Photos / Illustrations / Vectors + Video */}
       <form
         onSubmit={handleRegenerateMotion}

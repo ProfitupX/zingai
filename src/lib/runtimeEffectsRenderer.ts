@@ -1,5 +1,6 @@
 import {
   ColorGradeProfile,
+  OverlayTrackItem,
   RuntimeTransitionSpec,
   RuntimeVisualEffectSpec,
   TransitionType,
@@ -10,23 +11,96 @@ import { interpolateClamp } from './canvasCaptionRenderer.js';
  * Returns CSS filter string matching a RuntimeVisualEffectSpec for React / Remotion playback.
  */
 export function buildCssFilterForVisualEffect(effect?: RuntimeVisualEffectSpec): string {
+  const bright = Math.max(0.65, Math.min(1.4, effect?.brightness ?? 1.0));
   const contrast = effect?.contrastBoost ?? 1.05;
   const sat = effect?.saturationBoost ?? 1.06;
   switch (effect?.colorGrade) {
     case 'warm_film':
-      return `contrast(${contrast.toFixed(2)}) saturate(${sat.toFixed(2)}) sepia(0.14) brightness(1.02)`;
+      return `contrast(${contrast.toFixed(2)}) saturate(${sat.toFixed(2)}) sepia(0.14) brightness(${(
+        bright * 1.02
+      ).toFixed(2)})`;
     case 'teal_orange':
-      return `contrast(${Math.max(1.08, contrast).toFixed(2)}) saturate(${Math.max(1.14, sat).toFixed(2)})`;
+      return `contrast(${Math.max(1.08, contrast).toFixed(2)}) saturate(${Math.max(1.14, sat).toFixed(
+        2
+      )}) brightness(${bright.toFixed(2)})`;
     case 'high_contrast':
-      return `contrast(${Math.max(1.2, contrast).toFixed(2)}) saturate(0.85) brightness(0.98)`;
+      return `contrast(${Math.max(1.2, contrast).toFixed(2)}) saturate(0.85) brightness(${(
+        bright * 0.98
+      ).toFixed(2)})`;
     case 'moody_dark':
-      return `contrast(${Math.max(1.12, contrast).toFixed(2)}) saturate(0.88) brightness(0.92)`;
+      return `contrast(${Math.max(1.12, contrast).toFixed(2)}) saturate(0.88) brightness(${(
+        bright * 0.92
+      ).toFixed(2)})`;
     case 'vibrant_pop':
-      return `contrast(${contrast.toFixed(2)}) saturate(${Math.max(1.24, sat).toFixed(2)}) brightness(1.04)`;
+      return `contrast(${contrast.toFixed(2)}) saturate(${Math.max(1.24, sat).toFixed(
+        2
+      )}) brightness(${(bright * 1.04).toFixed(2)})`;
     case 'neon_cyber':
-      return `contrast(${Math.max(1.16, contrast).toFixed(2)}) saturate(${Math.max(1.26, sat).toFixed(2)}) hue-rotate(-6deg)`;
+      return `contrast(${Math.max(1.16, contrast).toFixed(2)}) saturate(${Math.max(1.26, sat).toFixed(
+        2
+      )}) brightness(${bright.toFixed(2)}) hue-rotate(-6deg)`;
     default:
-      return `contrast(${contrast.toFixed(2)}) saturate(${sat.toFixed(2)})`;
+      return `contrast(${contrast.toFixed(2)}) saturate(${sat.toFixed(2)}) brightness(${bright.toFixed(2)})`;
+  }
+}
+
+/**
+ * Renders active CapCut Overlay Track Items (text labels, badges, stickers) onto Canvas 2D
+ * so MP4 export matches React/Remotion OverlayTrackLayer pixel-for-pixel.
+ */
+export function drawOverlayTrackItemsToCanvas(params: {
+  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+  currentSec: number;
+  items?: OverlayTrackItem[];
+}): void {
+  const { ctx, width, height, currentSec, items } = params;
+  if (!Array.isArray(items) || items.length === 0) return;
+
+  const scale = width / 1080;
+  for (const item of items) {
+    if (currentSec < item.startSec || currentSec > item.endSec) continue;
+    const progress = Math.max(0, Math.min(1, (currentSec - item.startSec) / 0.16));
+    const pop = 0.85 + 0.15 * (1 - Math.pow(1 - progress, 3));
+    const cx = (Math.max(8, Math.min(92, item.xPct)) / 100) * width;
+    const cy = (Math.max(8, Math.min(92, item.yPct)) / 100) * height;
+    const fontSize = Math.round((item.fontSizePx || 44) * scale * (item.scale ?? 1));
+
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, progress * 1.2);
+    ctx.translate(cx, cy);
+    if (item.rotationDeg) ctx.rotate((item.rotationDeg * Math.PI) / 180);
+    ctx.scale(pop, pop);
+
+    ctx.font =
+      item.kind === 'sticker'
+        ? `700 ${Math.round(fontSize * 1.4)}px 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif`
+        : `900 ${fontSize}px 'Montserrat', 'Inter', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const label = (item.text || '').trim();
+    if (item.kind === 'text' && item.bgColor) {
+      const m = ctx.measureText(label);
+      const pw = m.width + 36 * scale;
+      const ph = fontSize * 1.5;
+      const r = 16 * scale;
+      ctx.fillStyle = item.bgColor;
+      ctx.shadowColor = 'rgba(0,0,0,0.3)';
+      ctx.shadowBlur = 14 * scale;
+      ctx.beginPath();
+      ctx.roundRect(-pw / 2, -ph / 2, pw, ph, r);
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+    } else if (item.kind === 'text') {
+      ctx.shadowColor = 'rgba(0,0,0,0.65)';
+      ctx.shadowBlur = 12 * scale;
+    }
+
+    ctx.fillStyle = item.color || '#FFFFFF';
+    ctx.fillText(label, 0, 2 * scale);
+    ctx.restore();
   }
 }
 

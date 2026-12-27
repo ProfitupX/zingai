@@ -27,14 +27,22 @@ import {
   X,
 } from 'lucide-react';
 import { AiEditPromptBar } from './components/AiEditPromptBar';
+import { CapCutTimelineStudio } from './components/CapCutTimelineStudio';
 import { ExportModal } from './components/ExportModal';
-import { GeneratingPsychologyOverlay } from './components/GeneratingPsychologyOverlay';
-import { ManualTimelineEditor } from './components/ManualTimelineEditor';
+import { LiveAutoEditTheater } from './components/LiveAutoEditTheater';
 import { RuntimeMotionInspector } from './components/RuntimeMotionInspector';
+import { StudioTemplateGallery } from './components/StudioTemplateGallery';
 import { UpiPaymentModal } from './components/UpiPaymentModal';
 import { SavedProjectItem, SavedStyleItem, UploadPanel } from './components/UploadPanel';
 import { VarenBurstIcon, VarenWordmark } from './components/VarenMotifs';
 import { WordStyleEditor } from './components/WordStyleEditor';
+import { applyMixStylesToWords, CAPTION_TEMPLATES, CaptionTemplate } from './types/captionTemplates';
+import { StudioStylePreset } from './types/studioStyles';
+import {
+  deleteOverlayTrackItem,
+  repackSegmentsContiguously,
+  updateOverlayTrackItem,
+} from './utils/timelineUtils';
 import { useAuth } from './context/AuthContext';
 import { apiUrl, getApiBaseUrl, parseApiJson } from './lib/apiClient';
 import {
@@ -82,13 +90,14 @@ import {
   CaptionMode,
   ColorGradeProfile,
   DEFAULT_STYLE_DNA,
+  OverlayTrackItem,
   ReelProject,
   StyleDNA,
   TimelineSegment,
   TransitionType,
 } from './types/timeline';
 
-type InspectorTab = 'words' | 'motion';
+type InspectorTab = 'styles' | 'words' | 'motion';
 
 const CAPTION_ANIM_OPTIONS: Array<{ id: CaptionAnimationStyle; label: string }> = [
   { id: 'spring_pop', label: 'Spring Pop' },
@@ -295,13 +304,15 @@ export function App() {
   const [undoStack, setUndoStack] = useState<ReelProject[]>([]);
   const [redoStack, setRedoStack] = useState<ReelProject[]>([]);
   const [selectedSegId, setSelectedSegId] = useState<string | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('words');
+  const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('styles');
   const [languageId, setLanguageId] = useState<string>('tanglish');
   const [customLanguageName, setCustomLanguageName] = useState<string>('');
   const [captionMode, setCaptionMode] = useState<CaptionMode>('spoken_romanized');
   const [selectedStyle, setSelectedStyle] = useState<StyleDNA>({ ...DEFAULT_STYLE_DNA });
   const [removeSilences, setRemoveSilences] = useState(true);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isReplayingAutoEdit, setIsReplayingAutoEdit] = useState(false);
   const [isExtractingStyle, setIsExtractingStyle] = useState(false);
   const [savedStyles, setSavedStyles] = useState<SavedStyleItem[]>([]);
   const [savedProjects, setSavedProjects] = useState<SavedProjectItem[]>([]);
@@ -453,11 +464,97 @@ export function App() {
     return project.segments.find((s) => s.id === selectedSegId) || project.segments[0] || null;
   }, [project, selectedSegId]);
 
+  const selectedOverlay = useMemo(() => {
+    if (!project || !selectedOverlayId) return null;
+    return (project.overlayItems || []).find((o) => o.id === selectedOverlayId) || null;
+  }, [project, selectedOverlayId]);
+
   const handleSelectStyle = (newStyle: StyleDNA) => {
     setSelectedStyle(newStyle);
     if (project) {
       commitProjectEdit({ ...project, style: { ...newStyle } });
     }
+  };
+
+  const handleApplyStudioStyle = (preset: StudioStylePreset) => {
+    const nextStyle: StyleDNA = {
+      ...selectedStyle,
+      ...preset.stylePatch,
+      id: preset.id,
+      presetName: preset.name,
+      referenceClone: undefined,
+    };
+    setSelectedStyle(nextStyle);
+    if (!project) return;
+
+    const templateMap: Record<string, string> = {
+      red_grid_editorial: 'crimson_agency',
+      cream_serif_split: 'afterglow_editorial',
+      neon_cyber_pulse: 'hormozi_slam',
+      bold_punch_creator: 'viral_mix_master',
+      obsidian_cinema_flow: 'afterglow_editorial',
+      tech_3d_analytics: 'viral_mix_master',
+    };
+    const recipe =
+      CAPTION_TEMPLATES.find((t) => t.id === (templateMap[preset.id] || 'crimson_agency')) ||
+      CAPTION_TEMPLATES[0];
+
+    commitProjectEdit({
+      ...project,
+      style: nextStyle,
+      segments: project.segments.map((seg) => ({
+        ...seg,
+        captionAnimation: nextStyle.captionAnimation,
+        runtimeEffect: nextStyle.runtimeEffectRecipe,
+        words: applyMixStylesToWords(seg.words, recipe),
+        runtimeMotion: seg.runtimeMotion
+          ? {
+              ...seg.runtimeMotion,
+              bgColor: nextStyle.cardBgColor,
+              aiScene: seg.runtimeMotion.aiScene
+                ? {
+                    ...seg.runtimeMotion.aiScene,
+                    bgColor: nextStyle.cardBgColor || seg.runtimeMotion.aiScene.bgColor || '#F3F2EE',
+                    accentColor: nextStyle.primaryAccent || seg.runtimeMotion.aiScene.accentColor || '#D90429',
+                    secondaryAccent:
+                      nextStyle.secondaryAccent ||
+                      seg.runtimeMotion.aiScene.secondaryAccent ||
+                      '#BFFF0A',
+                    bgStyle:
+                      nextStyle.cardBgColor.toUpperCase() === '#F3F2EE' ||
+                      nextStyle.cardBgColor.toUpperCase() === '#EFECE6'
+                        ? 'editorial_grid'
+                        : 'radial_glow',
+                    headlineStyle:
+                      preset.id === 'red_grid_editorial'
+                        ? 'red_marker'
+                        : preset.id === 'cream_serif_split' || preset.id === 'obsidian_cinema_flow'
+                          ? 'serif_italic'
+                          : 'sans_bold',
+                  }
+                : undefined,
+            }
+          : undefined,
+      })),
+    });
+  };
+
+  const handleApplyCaptionTemplate = (tpl: CaptionTemplate) => {
+    const nextStyle: StyleDNA = {
+      ...selectedStyle,
+      ...tpl.patch,
+    };
+    setSelectedStyle(nextStyle);
+    if (!project) return;
+    commitProjectEdit({
+      ...project,
+      style: nextStyle,
+      segments: project.segments.map((seg) => ({
+        ...seg,
+        captionAnimation: tpl.patch.captionAnimation || seg.captionAnimation,
+        words: applyMixStylesToWords(seg.words, tpl),
+      })),
+    });
   };
 
   const handleChangeGlobalAnimation = (anim: CaptionAnimationStyle) => {
@@ -515,14 +612,6 @@ export function App() {
 
   const handleUploadFile = async (file: File) => {
     setErrorMsg(null);
-
-    if (!selectedStyle.referenceClone?.enabled) {
-      setErrorMsg(
-        'Please upload or select a Reference Reel in Step 01 first so AI can clone your style.'
-      );
-      setMobileStudioTab('upload');
-      return;
-    }
 
     if (IS_SAAS_PRODUCTION) {
       const rawSec = await readFileVideoDurationSec(file);
@@ -1335,23 +1424,27 @@ export function App() {
               </button>
             </div>
           )}
-          {isAnalyzing ? (
-            <GeneratingPsychologyOverlay />
+          {isAnalyzing || isReplayingAutoEdit ? (
+            <LiveAutoEditTheater
+              replayProject={isReplayingAutoEdit ? project : null}
+              activePresetName={selectedStyle.presetName}
+              onFinishReplay={() => setIsReplayingAutoEdit(false)}
+            />
           ) : !project ? (
             <div className="flex-1 flex flex-col items-center justify-center">
               <div className="relative w-full max-w-2xl rounded-[28px] overflow-hidden border-2 border-[#17143A] bg-[#5546FF] text-white p-6 sm:p-8 shadow-[6px_6px_0px_#17143A]">
                 <div className="inline-flex items-center gap-1.5 rounded-full border border-[#17143A] bg-[#BFFF0A] px-3 py-1 text-[10px] font-black uppercase tracking-wider text-[#17143A]">
-                  <VarenBurstIcon className="w-3 h-3" color="#17143A" /> 100% Real AI • Zero Templates
+                  <VarenBurstIcon className="w-3 h-3" color="#17143A" /> 6 Signature Looks • CapCut Multi-Track NLE
                 </div>
                 <h2 className="mt-4 font-varen-display text-3xl sm:text-5xl uppercase leading-[0.94]">
-                  CLONE ANY{' '}
+                  PICK A{' '}
                   <span className="font-editorial-serif italic font-bold lowercase text-[#FF7BCA]">
-                    reference
+                    signature
                   </span>{' '}
-                  REEL STYLE.
+                  EDITING LOOK.
                 </h2>
                 <p className="mt-3 max-w-lg text-xs sm:text-sm text-white/90 leading-relaxed font-medium">
-                  Upload your Reference Reel in Step 01, then drop up to 60s of raw talking footage — ZingAI clones exact captions, cut angles, runtime transitions, Pixabay visuals &amp; open-source audio.
+                  Start immediately with 6 curated styles (including Red Grid Editorial) or optionally clone any Reference Reel — then watch AI assemble cuts, captions, motion &amp; SFX live onto your CapCut NLE timeline.
                 </p>
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -1361,7 +1454,7 @@ export function App() {
                     className="inline-flex items-center gap-2 rounded-full border-2 border-[#17143A] bg-[#BFFF0A] px-5 py-2.5 text-xs font-black text-[#17143A] shadow-[3px_3px_0px_#17143A] hover:bg-[#d2ff4d] transition cursor-pointer"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    Preview Cloned Showcase
+                    Preview Live Showcase
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                   <button
@@ -1369,7 +1462,7 @@ export function App() {
                     onClick={() => setMobileStudioTab('upload')}
                     className="lg:hidden inline-flex items-center gap-2 rounded-full border-2 border-white/40 bg-[#4335E0] px-4 py-2.5 text-xs font-bold text-white cursor-pointer"
                   >
-                    Upload Reference →
+                    Pick Look or Upload Clip →
                   </button>
                   <span className="rounded-full bg-white/15 border border-white/25 px-3 py-1.5 text-[11px] font-bold text-white">
                     Max 60s Clip • 30+ Languages
@@ -1509,44 +1602,67 @@ export function App() {
                   />
                 )}
 
-                <ManualTimelineEditor
+                <CapCutTimelineStudio
                   project={project}
                   selectedSegment={selectedSegment}
+                  selectedOverlayId={selectedOverlayId}
                   playerRef={playerRef}
                   canUndo={undoStack.length > 0}
                   canRedo={redoStack.length > 0}
                   onUndo={handleUndo}
                   onRedo={handleRedo}
-                  onSelectSegment={seekToSegment}
+                  onSelectSegment={(seg) => {
+                    setSelectedOverlayId(null);
+                    seekToSegment(seg);
+                  }}
+                  onSelectOverlay={(item) => {
+                    setSelectedOverlayId(item.id);
+                    setInspectorTab('words');
+                    if (playerRef.current && project) {
+                      playerRef.current.seekTo(Math.round(item.startSec * project.fps));
+                    }
+                  }}
                   onChangeProject={(updatedProj) => commitProjectEdit(updatedProj)}
                   onToggleMotion={toggleSegmentType}
+                  onOpenTransitionInspector={(seg) => {
+                    setSelectedOverlayId(null);
+                    setSelectedSegId(seg.id);
+                    setInspectorTab('motion');
+                  }}
+                  onOpenCaptionInspector={(seg) => {
+                    setSelectedOverlayId(null);
+                    setSelectedSegId(seg.id);
+                    setInspectorTab('words');
+                  }}
+                  onReplayLiveAutoEdit={() => setIsReplayingAutoEdit(true)}
                 />
               </div>
             </>
           )}
         </main>
 
-        {/* Right Inspector with 2 Clean Tabs: Style & Words | Motion, FX & Cuts */}
+        {/* Right Inspector with 3 CapCut Tabs: Looks & Mix | Words & Overlays | Clip, Speed & FX */}
         <aside
           className={`${
             mobileStudioTab === 'inspector' ? 'flex' : 'hidden'
-          } lg:flex w-full lg:w-92 shrink-0 border-t-2 lg:border-t-0 lg:border-l-2 border-[#17143A] bg-white flex-col lg:overflow-hidden`}
+          } lg:flex w-full lg:w-96 shrink-0 border-t-2 lg:border-t-0 lg:border-l-2 border-[#17143A] bg-white flex-col lg:overflow-hidden`}
         >
           {/* Inspector Mode Tabs */}
-          <div className="grid grid-cols-2 gap-1 border-b border-[#E5DDD3] bg-[#FAF6F0] p-2 shrink-0">
+          <div className="grid grid-cols-3 gap-1 border-b border-[#E5DDD3] bg-[#FAF6F0] p-2 shrink-0">
             {(
               [
-                { id: 'words', label: 'Style & Words' },
-                { id: 'motion', label: 'Motion, FX & Cuts' },
+                { id: 'styles', label: 'Looks & Mix' },
+                { id: 'words', label: 'Words & Overlay' },
+                { id: 'motion', label: 'Clip & Speed' },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setInspectorTab(tab.id)}
-                className={`rounded-full py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                className={`rounded-full py-1.5 text-[10px] font-extrabold transition cursor-pointer ${
                   inspectorTab === tab.id
-                    ? 'bg-[#121114] text-white'
+                    ? 'bg-[#121114] text-[#BFFF0A]'
                     : 'text-[#57524C] hover:bg-[#EDE6DC]'
                 }`}
               >
@@ -1725,16 +1841,27 @@ export function App() {
               </div>
             )}
 
-            {/* Tab 1: Reference Cloned DNA Style + Words Typography Editor */}
+            {/* Tab 1: 6 Signature Looks, Mixed Caption Recipes & Kinetic Animations */}
+            {inspectorTab === 'styles' && (
+              <StudioTemplateGallery
+                activeStyle={project?.style || selectedStyle}
+                activeAnimation={(project?.style || selectedStyle).captionAnimation}
+                onApplyStudioStyle={handleApplyStudioStyle}
+                onApplyCaptionTemplate={handleApplyCaptionTemplate}
+                onApplyCaptionAnimation={handleChangeGlobalAnimation}
+              />
+            )}
+
+            {/* Tab 2: Active Studio Style + Selected Overlay Editor + Word Typography Editor */}
             {inspectorTab === 'words' && (
               <div className="space-y-4">
                 {project && (
                   <div className="rounded-2xl border border-[#5546FF]/35 bg-[#F4F2FF] p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#5546FF]">
-                        Reference Style DNA
+                        Active Style Look
                       </span>
-                      <span className="rounded-full bg-[#BFFF0A] border border-[#17143A] px-2 py-0.5 text-[9px] font-black text-[#17143A] truncate max-w-[150px]">
+                      <span className="rounded-full bg-[#BFFF0A] border border-[#17143A] px-2 py-0.5 text-[9px] font-black text-[#17143A] truncate max-w-[165px]">
                         {project.style.presetName}
                       </span>
                     </div>
@@ -1818,17 +1945,149 @@ export function App() {
                   </div>
                 )}
 
+                {selectedOverlay && project && (
+                  <div className="rounded-2xl border-2 border-[#17143A] bg-[#FAF6F0] p-3 space-y-2.5 shadow-[3px_3px_0px_#17143A]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-[#FF5A3C]">
+                        {selectedOverlay.kind === 'sticker' ? 'Sticker Overlay' : 'Text Overlay'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          commitProjectEdit(deleteOverlayTrackItem(project, selectedOverlay.id));
+                          setSelectedOverlayId(null);
+                        }}
+                        className="rounded-full bg-[#FF5A3C] px-2.5 py-0.5 text-[9px] font-black text-white cursor-pointer"
+                      >
+                        Delete Overlay
+                      </button>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={selectedOverlay.text}
+                      onChange={(e) =>
+                        commitProjectEdit(
+                          updateOverlayTrackItem(project, {
+                            ...selectedOverlay,
+                            text: e.target.value,
+                          })
+                        )
+                      }
+                      className="w-full rounded-xl border border-[#D5C9BC] bg-white px-2.5 py-1.5 text-xs font-bold text-[#17143A]"
+                    />
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[9px] font-bold uppercase text-[#6B645C]">
+                          X Position ({Math.round(selectedOverlay.xPct)}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={12}
+                          max={88}
+                          value={Math.round(selectedOverlay.xPct)}
+                          onChange={(e) =>
+                            commitProjectEdit(
+                              updateOverlayTrackItem(project, {
+                                ...selectedOverlay,
+                                xPct: Number(e.target.value),
+                              })
+                            )
+                          }
+                          className="w-full accent-[#FF5A3C]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-bold uppercase text-[#6B645C]">
+                          Y Position ({Math.round(selectedOverlay.yPct)}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={12}
+                          max={88}
+                          value={Math.round(selectedOverlay.yPct)}
+                          onChange={(e) =>
+                            commitProjectEdit(
+                              updateOverlayTrackItem(project, {
+                                ...selectedOverlay,
+                                yPct: Number(e.target.value),
+                              })
+                            )
+                          }
+                          className="w-full accent-[#FF5A3C]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[9px] font-bold uppercase text-[#6B645C]">
+                          Size ({selectedOverlay.fontSizePx}px)
+                        </label>
+                        <input
+                          type="range"
+                          min={28}
+                          max={120}
+                          value={selectedOverlay.fontSizePx}
+                          onChange={(e) =>
+                            commitProjectEdit(
+                              updateOverlayTrackItem(project, {
+                                ...selectedOverlay,
+                                fontSizePx: Number(e.target.value),
+                              })
+                            )
+                          }
+                          className="w-full accent-[#FF5A3C]"
+                        />
+                      </div>
+                      <label className="flex flex-col text-[9px] font-bold uppercase text-[#6B645C]">
+                        <span>Text</span>
+                        <input
+                          type="color"
+                          value={selectedOverlay.color}
+                          onChange={(e) =>
+                            commitProjectEdit(
+                              updateOverlayTrackItem(project, {
+                                ...selectedOverlay,
+                                color: e.target.value,
+                              })
+                            )
+                          }
+                          className="mt-1 h-6 w-full cursor-pointer rounded border border-[#D5C9BC]"
+                        />
+                      </label>
+                      <label className="flex flex-col text-[9px] font-bold uppercase text-[#6B645C]">
+                        <span>Pill Bg</span>
+                        <input
+                          type="color"
+                          value={selectedOverlay.bgColor || '#17143A'}
+                          onChange={(e) =>
+                            commitProjectEdit(
+                              updateOverlayTrackItem(project, {
+                                ...selectedOverlay,
+                                bgColor: e.target.value,
+                              })
+                            )
+                          }
+                          className="mt-1 h-6 w-full cursor-pointer rounded border border-[#D5C9BC]"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
+
                 {selectedSegment ? (
                   <WordStyleEditor segment={selectedSegment} onChange={updateSegment} />
                 ) : (
                   <div className="py-12 text-center text-xs text-[#6B645C]">
-                    Upload a Reference Reel + Raw Clip to edit caption words.
+                    Pick an Editing Style &amp; upload your raw video in Step 01–03 to edit caption words.
                   </div>
                 )}
               </div>
             )}
 
-            {/* Tab 2: Motion Graphics, Runtime Transitions, Camera Angles & Beat SFX */}
+            {/* Tab 3: CapCut Clip Controls (Speed, Volume, Flip, Filters), Transitions, Camera Angles, SFX & Motion */}
             {inspectorTab === 'motion' &&
               (selectedSegment ? (
                 <div className="space-y-4">
@@ -1841,7 +2100,8 @@ export function App() {
                           : 'Speaking Clip'}
                       </span>
                       <div className="text-xs text-[#6B645C] font-mono mt-0.5">
-                        Duration: {(selectedSegment.endSec - selectedSegment.startSec).toFixed(2)}s
+                        Duration: {(selectedSegment.endSec - selectedSegment.startSec).toFixed(2)}s •{' '}
+                        {(selectedSegment.playbackRate ?? 1).toFixed(2)}x
                       </div>
                     </div>
                     <button
@@ -1853,6 +2113,200 @@ export function App() {
                         ? 'Add Motion FX'
                         : 'Back to Video'}
                     </button>
+                  </div>
+
+                  {/* CapCut Speed, Audio, Flip & Adjustments */}
+                  <div className="rounded-2xl border-2 border-[#17143A] bg-[#F4F2FF] p-3 space-y-3 shadow-[3px_3px_0px_#17143A]">
+                    <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-[#17143A]">
+                      <span>CapCut Clip Controls</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSegment({ ...selectedSegment, flipH: !selectedSegment.flipH })
+                        }
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border border-[#17143A] cursor-pointer ${
+                          selectedSegment.flipH
+                            ? 'bg-[#BFFF0A] text-[#17143A]'
+                            : 'bg-white text-[#17143A]'
+                        }`}
+                      >
+                        Flip H {selectedSegment.flipH ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+
+                    <div>
+                      <div className="text-[9px] font-bold uppercase text-[#6B645C] mb-1">
+                        Playback Speed ({(selectedSegment.playbackRate ?? 1).toFixed(2)}x)
+                      </div>
+                      <div className="grid grid-cols-6 gap-1">
+                        {[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => {
+                          const activeRate = Math.abs((selectedSegment.playbackRate ?? 1) - r) < 0.05;
+                          return (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => {
+                                if (!project) return;
+                                const updatedSegs = project.segments.map((s) =>
+                                  s.id === selectedSegment.id ? { ...s, playbackRate: r } : s
+                                );
+                                const repacked = repackSegmentsContiguously(updatedSegs);
+                                commitProjectEdit({
+                                  ...project,
+                                  segments: repacked.segments,
+                                  durationSec: repacked.durationSec,
+                                });
+                              }}
+                              className={`rounded-lg border py-1 text-[10px] font-black cursor-pointer ${
+                                activeRate
+                                  ? 'border-[#17143A] bg-[#17143A] text-[#BFFF0A]'
+                                  : 'border-[#D5C9BC] bg-white text-[#17143A]'
+                              }`}
+                            >
+                              {r}x
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSegment({ ...selectedSegment, muted: !selectedSegment.muted })
+                        }
+                        className={`rounded-full border px-2.5 py-1 text-[10px] font-black shrink-0 cursor-pointer ${
+                          selectedSegment.muted
+                            ? 'border-[#FF5A3C] bg-[#FF5A3C] text-white'
+                            : 'border-[#17143A] bg-white text-[#17143A]'
+                        }`}
+                      >
+                        {selectedSegment.muted ? 'Muted' : 'Audio On'}
+                      </button>
+                      <div className="flex-1">
+                        <div className="flex justify-between text-[9px] font-bold text-[#6B645C]">
+                          <span>Clip Volume</span>
+                          <span>{Math.round((selectedSegment.volume ?? 1) * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={200}
+                          value={Math.round((selectedSegment.volume ?? 1) * 100)}
+                          onChange={(e) =>
+                            updateSegment({
+                              ...selectedSegment,
+                              volume: Number(e.target.value) / 100,
+                              muted: Number(e.target.value) === 0,
+                            })
+                          }
+                          className="w-full accent-[#5546FF]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pt-1 border-t border-[#17143A]/10">
+                      <div>
+                        <label className="block text-[8px] font-bold uppercase text-[#6B645C]">
+                          Bright{' '}
+                          {Math.round(
+                            ((selectedSegment.runtimeEffect?.brightness ??
+                              project?.style.runtimeEffectRecipe?.brightness ??
+                              1) as number) * 100
+                          )}
+                          %
+                        </label>
+                        <input
+                          type="range"
+                          min={70}
+                          max={140}
+                          value={Math.round(
+                            ((selectedSegment.runtimeEffect?.brightness ??
+                              project?.style.runtimeEffectRecipe?.brightness ??
+                              1) as number) * 100
+                          )}
+                          onChange={(e) =>
+                            updateSegment({
+                              ...selectedSegment,
+                              runtimeEffect: {
+                                ...(selectedSegment.runtimeEffect ||
+                                  project?.style.runtimeEffectRecipe ||
+                                  {}),
+                                brightness: Number(e.target.value) / 100,
+                              },
+                            })
+                          }
+                          className="w-full accent-[#5546FF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[8px] font-bold uppercase text-[#6B645C]">
+                          Contrast{' '}
+                          {Math.round(
+                            ((selectedSegment.runtimeEffect?.contrastBoost ??
+                              project?.style.runtimeEffectRecipe?.contrastBoost ??
+                              1) as number) * 100
+                          )}
+                          %
+                        </label>
+                        <input
+                          type="range"
+                          min={75}
+                          max={145}
+                          value={Math.round(
+                            ((selectedSegment.runtimeEffect?.contrastBoost ??
+                              project?.style.runtimeEffectRecipe?.contrastBoost ??
+                              1) as number) * 100
+                          )}
+                          onChange={(e) =>
+                            updateSegment({
+                              ...selectedSegment,
+                              runtimeEffect: {
+                                ...(selectedSegment.runtimeEffect ||
+                                  project?.style.runtimeEffectRecipe ||
+                                  {}),
+                                contrastBoost: Number(e.target.value) / 100,
+                              },
+                            })
+                          }
+                          className="w-full accent-[#5546FF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[8px] font-bold uppercase text-[#6B645C]">
+                          Sat{' '}
+                          {Math.round(
+                            ((selectedSegment.runtimeEffect?.saturationBoost ??
+                              project?.style.runtimeEffectRecipe?.saturationBoost ??
+                              1) as number) * 100
+                          )}
+                          %
+                        </label>
+                        <input
+                          type="range"
+                          min={50}
+                          max={160}
+                          value={Math.round(
+                            ((selectedSegment.runtimeEffect?.saturationBoost ??
+                              project?.style.runtimeEffectRecipe?.saturationBoost ??
+                              1) as number) * 100
+                          )}
+                          onChange={(e) =>
+                            updateSegment({
+                              ...selectedSegment,
+                              runtimeEffect: {
+                                ...(selectedSegment.runtimeEffect ||
+                                  project?.style.runtimeEffectRecipe ||
+                                  {}),
+                                saturationBoost: Number(e.target.value) / 100,
+                              },
+                            })
+                          }
+                          className="w-full accent-[#5546FF]"
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   {/* Precise Start / End Timeline Placement */}
@@ -2024,7 +2478,7 @@ export function App() {
                 </div>
               ) : (
                 <div className="py-12 text-center text-xs text-[#6B645C]">
-                  Upload a Reference Reel + Raw Clip to edit motion, transitions &amp; cuts.
+                  Pick a Look &amp; upload your raw video in Step 01–03 to edit speed, filters, cuts &amp; motion.
                 </div>
               ))}
           </div>

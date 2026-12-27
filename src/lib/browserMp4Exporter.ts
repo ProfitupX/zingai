@@ -11,6 +11,8 @@ import {
 } from './canvasCaptionRenderer';
 import { getLocalVideoBlob } from './localMediaStore';
 import {
+  buildCssFilterForVisualEffect,
+  drawOverlayTrackItemsToCanvas,
   drawRuntimeTransitionEffect,
   drawRuntimeVisualEffectOverlay,
 } from './runtimeEffectsRenderer';
@@ -363,19 +365,27 @@ async function mixProjectMasterAudio(
     if (sourceAudio) {
       const runs = buildContiguousMediaRuns(project.segments);
       for (const run of runs) {
+        const repSeg = run.segments[0];
+        const rate = Math.max(0.5, Math.min(2, repSeg?.playbackRate ?? 1));
+        const clipVol = repSeg?.muted ? 0 : Math.max(0, Math.min(2, repSeg?.volume ?? 1));
+        if (clipVol <= 0.001) continue;
+
         const dur = Math.max(0.05, run.endSec - run.startSec);
         const offset = Math.max(0, Math.min(sourceAudio.duration - 0.05, run.sourceStartSec));
-        const playableDur = Math.min(dur, Math.max(0.02, sourceAudio.duration - offset));
+        const maxSourceSpan = Math.max(0.02, sourceAudio.duration - offset);
+        const timelineDur = Math.min(dur, maxSourceSpan / rate);
         const src = offline.createBufferSource();
         src.buffer = sourceAudio;
+        src.playbackRate.value = rate;
         const gain = offline.createGain();
-        gain.gain.setValueAtTime(0.001, Math.max(0, run.startSec));
-        gain.gain.linearRampToValueAtTime(1.0, Math.max(0, run.startSec) + 0.01);
-        gain.gain.setValueAtTime(1.0, Math.max(0, run.startSec + playableDur - 0.01));
-        gain.gain.linearRampToValueAtTime(0.001, run.startSec + playableDur);
+        const t0 = Math.max(0, run.startSec);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.linearRampToValueAtTime(clipVol, t0 + 0.01);
+        gain.gain.setValueAtTime(clipVol, Math.max(t0 + 0.01, t0 + timelineDur - 0.01));
+        gain.gain.linearRampToValueAtTime(0.001, t0 + timelineDur);
         src.connect(gain);
         gain.connect(offline.destination);
-        src.start(Math.max(0, run.startSec), offset, playableDur);
+        src.start(t0, offset, maxSourceSpan);
       }
     }
 
@@ -736,6 +746,11 @@ function renderCompositeFrame(params: {
       activeSeg?.rotateDegTo ?? 0
     );
 
+    const segFxCss = buildCssFilterForVisualEffect(
+      activeSeg?.runtimeEffect || project.style.runtimeEffectRecipe
+    );
+    const flipScaleX = activeSeg?.flipH ? -1 : 1;
+
     if (isSplitPip) {
       const marginX = Math.round((40 * width) / 1080);
       const pipTop = Math.round(height * 0.55);
@@ -755,25 +770,29 @@ function renderCompositeFrame(params: {
       ctx.save();
       drawRoundedTopRect(ctx, marginX, pipTop, pipW, pipH, radius);
       ctx.clip();
+      ctx.filter = segFxCss;
       ctx.translate(
         marginX + pipW * 0.5 + (cam.panX * width) / 1080,
         pipTop + pipH * 0.45 + (cam.panY * width) / 1080
       );
       if (cam.rotateDeg) ctx.rotate((cam.rotateDeg * Math.PI) / 180);
-      ctx.scale(cam.scale, cam.scale);
+      ctx.scale(cam.scale * flipScaleX, cam.scale);
       ctx.translate(-(marginX + pipW * 0.5), -(pipTop + pipH * 0.45));
       drawVideoCoverInRect(ctx, videoSource, videoW, videoH, marginX, pipTop, pipW, pipH);
+      ctx.filter = 'none';
       ctx.restore();
     } else {
       const panX = (cam.panX * width) / 1080;
       const panY = (cam.panY * width) / 1080;
 
       ctx.save();
+      ctx.filter = segFxCss;
       ctx.translate(width * 0.5 + panX, height * 0.42 + panY);
       if (cam.rotateDeg) ctx.rotate((cam.rotateDeg * Math.PI) / 180);
-      ctx.scale(cam.scale, cam.scale);
+      ctx.scale(cam.scale * flipScaleX, cam.scale);
       ctx.translate(-width * 0.5, -height * 0.42);
       drawVideoCoverInRect(ctx, videoSource, videoW, videoH, 0, 0, width, height);
+      ctx.filter = 'none';
       ctx.restore();
 
       const grad = ctx.createLinearGradient(0, 0, 0, height);
@@ -816,6 +835,17 @@ function renderCompositeFrame(params: {
     height,
     effect: activeSeg?.runtimeEffect || project.style.runtimeEffectRecipe,
   });
+
+  // LAYER 3D: CapCut NLE Text & Sticker Overlays Track
+  if (project.overlayItems && project.overlayItems.length > 0) {
+    drawOverlayTrackItemsToCanvas({
+      ctx,
+      width,
+      height,
+      currentSec: sec,
+      items: project.overlayItems,
+    });
+  }
 
   if (activeSeg) {
     drawRuntimeTransitionEffect({
@@ -944,8 +974,12 @@ async function exportViaMediaRecorderFallback(params: {
       project.segments[project.segments.length - 1];
     const isFullscreenMotion =
       activeSeg?.type === 'motion_highlight' && activeSeg.runtimeMotion?.mode === 'fullscreen';
+    const rate = Math.max(0.5, Math.min(2, activeSeg?.playbackRate ?? 1));
     const sourceSec = activeSeg
-      ? activeSeg.sourceStartSec + Math.max(0, sec - activeSeg.startSec)
+      ? Math.min(
+          activeSeg.sourceEndSec - 0.02,
+          activeSeg.sourceStartSec + Math.max(0, sec - activeSeg.startSec) * rate
+        )
       : sec;
 
     if (!isFullscreenMotion) {
@@ -1166,8 +1200,12 @@ export async function exportReelInBrowser(params: {
         project.segments[project.segments.length - 1];
       const isFullscreenMotion =
         activeSeg?.type === 'motion_highlight' && activeSeg.runtimeMotion?.mode === 'fullscreen';
+      const rate = Math.max(0.5, Math.min(2, activeSeg?.playbackRate ?? 1));
       const sourceSec = activeSeg
-        ? activeSeg.sourceStartSec + Math.max(0, sec - activeSeg.startSec)
+        ? Math.min(
+            activeSeg.sourceEndSec - 0.02,
+            activeSeg.sourceStartSec + Math.max(0, sec - activeSeg.startSec) * rate
+          )
         : sec;
 
       if (!isFullscreenMotion) {

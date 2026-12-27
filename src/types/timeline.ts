@@ -74,10 +74,26 @@ export type ColorGradeProfile =
 export interface RuntimeVisualEffectSpec {
   colorGrade?: ColorGradeProfile;
   vignetteStrength?: number;
+  brightness?: number;
   contrastBoost?: number;
   saturationBoost?: number;
   grainAmount?: number;
   edgeGlowColor?: string;
+}
+
+export interface OverlayTrackItem {
+  id: string;
+  kind: 'text' | 'sticker';
+  text: string;
+  startSec: number;
+  endSec: number;
+  xPct: number;
+  yPct: number;
+  fontSizePx: number;
+  color: string;
+  bgColor?: string;
+  scale?: number;
+  rotationDeg?: number;
 }
 
 export interface CustomSfxSpec {
@@ -209,6 +225,10 @@ export interface TimelineSegment {
   panYTo?: number;
   rotateDegFrom?: number;
   rotateDegTo?: number;
+  playbackRate?: number;
+  volume?: number;
+  muted?: boolean;
+  flipH?: boolean;
   transitionIn: TransitionType;
   runtimeTransition?: RuntimeTransitionSpec;
   runtimeEffect?: RuntimeVisualEffectSpec;
@@ -297,31 +317,32 @@ export interface ReelProject {
   customBgmSpec?: CustomBgmSpec;
   customBgmUrl?: string;
   segments: TimelineSegment[];
+  overlayItems?: OverlayTrackItem[];
 }
 
 export const DEFAULT_STYLE_DNA: StyleDNA = {
-  id: 'reference_pending',
-  presetName: 'Reference AI Style',
-  referenceSummary: 'Upload any reference reel to clone its exact captions, cut angles, transitions, effects & visuals.',
-  layoutMode: 'fullscreen_aroll',
+  id: 'red_grid_editorial',
+  presetName: 'Look 1 • Red Grid Editorial',
+  referenceSummary: 'Crisp #F3F2EE paper-grid backdrop, #D90429 crimson highlight bars, Playfair + Montserrat mixed captions & dynamic Split PiP.',
+  layoutMode: 'split_pip_bottom',
   captionFontPair: 'editorial_bold',
   captionAnimation: 'spring_pop',
   captionXPct: 50,
-  captionYPct: 64,
+  captionYPct: 62,
   captionAlign: 'center',
   wordsPerBeat: 2,
   captionCase: 'natural',
   captionFontSizePx: 56,
   captionTextColor: '#FFFFFF',
-  primaryAccent: '#6B2CF5',
+  primaryAccent: '#D90429',
   secondaryAccent: '#BFFF0A',
   highlightTextColor: '#FFFFFF',
-  cardBgColor: '#17143A',
-  cardTextColor: '#FFFFFF',
-  avgShotLengthSec: 2.2,
-  zoomIntensity: 1.07,
+  cardBgColor: '#F3F2EE',
+  cardTextColor: '#121114',
+  avgShotLengthSec: 2.1,
+  zoomIntensity: 1.08,
   highlightFrequency: 'balanced',
-  preferredTransition: 'light_sweep',
+  preferredTransition: 'whip_pan_blur',
   bgmEnabled: true,
   bgmVolume: 0.1,
   sfxEnabled: true,
@@ -331,16 +352,17 @@ export const DEFAULT_STYLE_DNA: StyleDNA = {
   cameraAnglesProfile: ['punch_center', 'pull_wide', 'pan_left_drift', 'pan_right_drift'],
   runtimeTransitionRecipe: {
     kind: 'whip_pan_blur',
-    durationFrames: 7,
+    durationFrames: 6,
     direction: 'right',
-    primaryColor: '#6B2CF5',
+    primaryColor: '#D90429',
     secondaryColor: '#BFFF0A',
-    intensity: 0.65,
-    blurPx: 14,
+    intensity: 0.5,
+    blurPx: 12,
   },
   runtimeEffectRecipe: {
     colorGrade: 'neutral',
-    vignetteStrength: 0.22,
+    vignetteStrength: 0.18,
+    brightness: 1.0,
     contrastBoost: 1.06,
     saturationBoost: 1.08,
   },
